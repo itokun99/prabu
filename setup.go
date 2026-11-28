@@ -96,10 +96,10 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 		botToken:    token,
 		providerKey: strings.TrimSpace(os.Getenv("PRABU_PROVIDER_API_KEY")),
 	}
-	if err := writeConfigSeed(configPath, config); err != nil {
+	if err := writeConfigSeed(configPath, config, home); err != nil {
 		return err
 	}
-	patch, err := configPatch(config)
+	patch, err := configPatch(config, home)
 	if err != nil {
 		return err
 	}

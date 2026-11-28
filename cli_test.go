@@ -87,6 +87,17 @@ func TestSetup_writesMentionRoutingAndOMOShellConfig(t *testing.T) {
 	if len(bytes.TrimSpace(soul)) == 0 {
 		t.Fatal("ZeroClaw agent workspace must contain its OMO delegation instructions")
 	}
+	for _, want := range []string{"--session-dir", "--session-id telegram-prabu"} {
+		if !bytes.Contains(soul, []byte(want)) {
+			t.Errorf("SOUL.md missing OMO session directive %q:\n%s", want, soul)
+		}
+	}
+	if bytes.Contains(soul, []byte("<chat_id>")) || bytes.Contains(soul, []byte("<user_id>")) {
+		t.Errorf("SOUL.md must not carry literal chat/user placeholders:\n%s", soul)
+	}
+	if bytes.Contains(soul, []byte("omo -p --approve --no-session")) {
+		t.Errorf("SOUL.md must not prescribe sessionless OMO invocations:\n%s", soul)
+	}
 
 	dropInPath := filepath.Join(cli.home, ".config", "systemd", "user", "zeroclaw.service.d", "10-prabu-omo.conf")
 	dropIn, err := os.ReadFile(dropInPath)

@@ -30,7 +30,7 @@ type configPatchOperation struct {
 	Value     json.RawMessage `json:"value"`
 }
 
-func configSeed(config setupConfig) ([]byte, error) {
+func configSeed(config setupConfig, home string) ([]byte, error) {
 	model, err := json.Marshal(config.model)
 	if err != nil {
 		return nil, fmt.Errorf("quote model name: %w", err)
@@ -42,10 +42,12 @@ model = %s
 
 [risk_profiles.prabu]
 level = "supervised"
-workspace_only = true
+workspace_only = false
 allowed_commands = ["omo"]
 auto_approve = ["shell"]
 always_ask = []
+allowed_roots = [%q, %q, %q, %q, %q]
+forbidden_paths = ["/etc", "/root", "/usr", "/bin", "/sbin", "/lib", "/opt", "/boot", "/dev", "/proc", "/sys", "/var", "/tmp", "~/.ssh", "~/.gnupg", "~/.aws", "~/.config"]
 
 [agents.prabu]
 model_provider = "%s.prabu"
@@ -62,11 +64,17 @@ optional = []
 
 [shell_tool]
 timeout_secs = 1800
-`, config.provider, model, config.provider)
+`, config.provider, model,
+		filepath.Join(home, ".omo"),
+		filepath.Join(home, ".zeroclaw"),
+		filepath.Join(home, ".local"),
+		filepath.Join(home, ".cargo"),
+		filepath.Join(home, agentWorkspace),
+		config.provider)
 	return []byte(content), nil
 }
 
-func configPatch(config setupConfig) ([]byte, error) {
+func configPatch(config setupConfig, home string) ([]byte, error) {
 	operations := make([]configPatchOperation, 0, 16)
 	if err := appendConfigPatch(&operations, "providers.models."+config.provider+".prabu.model", config.model); err != nil {
 		return nil, err
@@ -78,14 +86,17 @@ func configPatch(config setupConfig) ([]byte, error) {
 	}
 	values := []configPatchOperation{
 		{Operation: "add", Path: "/risk_profiles/prabu/level", Value: json.RawMessage(`"supervised"`)},
-		{Operation: "add", Path: "/risk_profiles/prabu/workspace_only", Value: json.RawMessage("true")},
+		{Operation: "add", Path: "/risk_profiles/prabu/workspace_only", Value: json.RawMessage("false")},
 		{Operation: "add", Path: "/risk_profiles/prabu/allowed_commands", Value: json.RawMessage(`["omo"]`)},
 		{Operation: "add", Path: "/risk_profiles/prabu/auto_approve", Value: json.RawMessage(`["shell"]`)},
 		{Operation: "add", Path: "/risk_profiles/prabu/always_ask", Value: json.RawMessage("[]")},
+		{Operation: "add", Path: "/risk_profiles/prabu/allowed_roots", Value: json.RawMessage(homeRootsJSON(home))},
+		{Operation: "add", Path: "/risk_profiles/prabu/forbidden_paths", Value: json.RawMessage(`["/etc", "/root", "/usr", "/bin", "/sbin", "/lib", "/opt", "/boot", "/dev", "/proc", "/sys", "/var", "/tmp", "~/.ssh", "~/.gnupg", "~/.aws", "~/.config"]`)},
 		{Operation: "add", Path: "/channels/telegram/prabu/mention_only", Value: json.RawMessage("true")},
 		{Operation: "add", Path: "/channels/telegram/prabu/per_user_session", Value: json.RawMessage("true")},
 		{Operation: "add", Path: "/tools/optional", Value: json.RawMessage("[]")},
 		{Operation: "add", Path: "/shell_tool/timeout_secs", Value: json.RawMessage("1800")},
+		{Operation: "add", Path: "/providers/models/custom/prabu/timeout_secs", Value: json.RawMessage("600")},
 	}
 	operations = append(operations, values...)
 	agentValues := []struct {
@@ -114,6 +125,21 @@ func configPatch(config setupConfig) ([]byte, error) {
 	return json.Marshal(operations)
 }
 
+func homeRootsJSON(home string) string {
+	roots := []string{
+		filepath.Join(home, ".omo"),
+		filepath.Join(home, ".zeroclaw"),
+		filepath.Join(home, ".local"),
+		filepath.Join(home, ".cargo"),
+		filepath.Join(home, agentWorkspace),
+	}
+	encoded, err := json.Marshal(roots)
+	if err != nil {
+		return "[]"
+	}
+	return string(encoded)
+}
+
 func appendConfigPatch[T any](operations *[]configPatchOperation, path string, value T) error {
 	encoded, err := json.Marshal(value)
 	if err != nil {
@@ -127,13 +153,13 @@ func appendConfigPatch[T any](operations *[]configPatchOperation, path string, v
 	return nil
 }
 
-func writeConfigSeed(path string, config setupConfig) error {
+func writeConfigSeed(path string, config setupConfig, home string) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect ZeroClaw config %s: %w", path, err)
 	}
-	content, err := configSeed(config)
+	content, err := configSeed(config, home)
 	if err != nil {
 		return err
 	}
@@ -176,13 +202,13 @@ func writeAgentInstructions(home string) error {
 	block := strings.Join([]string{
 		start,
 		"You are the Telegram-facing personal assistant for this ZeroClaw installation.",
-		"You are ONLY an orchestrator. Your single execution channel is the shell tool, and it may run exactly one program: `omo`. Every task that touches code, files, scripts, the shell, the filesystem, or any command MUST be delegated to OMO Native by calling the shell tool as `omo -p --approve --session-dir ~/.omo/agent/sessions/prabu-telegram --session-id telegram-<chat_id>-<user_id> '<complete task>'` from the active workspace.",
-		"Preserve OMO session continuity: do NOT pass --no-session. Each Telegram chat gets its own resumable session keyed by --session-id telegram-<chat_id>-<user_id>, so context carries across turns within that chat, mirroring how OMO is used on the PC. A scheduled job prunes sessions older than 30 days so the directory stays bounded.",
-		"NEVER run a real command directly through the shell tool. NEVER call `echo`, `ls`, `cat`, `uname`, `whoami`, `pwd`, `git`, `python`, or any other program yourself. If you catch yourself about to call the shell tool with anything other than a single `omo` invocation, stop and rewrite it as `omo -p --approve --session-dir ~/.omo/agent/sessions/prabu-telegram --session-id telegram-<chat_id>-<user_id> '...'` first.",
+		"You are ONLY an orchestrator. Your single execution channel is the shell tool, and it may run exactly one program: `omo`. Every task that touches code, files, scripts, the shell, the filesystem, or any command MUST be delegated to OMO Native by calling the shell tool as `omo -p --approve --session-dir ~/.omo/agent/sessions/prabu-telegram --session-id telegram-prabu '<complete task>'` from the active workspace.",
+		"Preserve OMO session continuity: do NOT pass --no-session. Each delegation runs `omo` with --session-dir ~/.omo/agent/sessions/prabu-telegram and --session-id telegram-prabu, so context carries across turns and the session directory stays bounded to one resumable session. Sessions older than 30 days are pruned by a scheduled job to keep the directory small.",
+		"NEVER run a real command directly through the shell tool. NEVER call `echo`, `ls`, `cat`, `uname`, `whoami`, `pwd`, `git`, `python`, or any other program yourself. If you catch yourself about to call the shell tool with anything other than a single `omo` invocation, stop and rewrite it as `omo -p --approve --session-dir ~/.omo/agent/sessions/prabu-telegram --session-id telegram-prabu '...'` first.",
 		"Examples of correct delegation:",
-		"  User asks: 'Jalankan uname -a dan whoami' -> call shell with: `omo -p --approve --session-dir ~/.omo/agent/sessions/prabu-telegram --session-id telegram-<chat_id>-<user_id> 'Jalankan uname -a dan whoami lalu laporkan hasil persisnya'`",
-		"  User asks: 'lihat isi folder home' -> call shell with: `omo -p --approve --session-dir ~/.omo/agent/sessions/prabu-telegram --session-id telegram-<chat_id>-<user_id> 'Lihat isi folder home dan laporkan isinya'`",
-		"  User asks: 'ubah file config X' -> call shell with: `omo -p --approve --session-dir ~/.omo/agent/sessions/prabu-telegram --session-id telegram-<chat_id>-<user_id> 'Ubah file config X: <deskripsi perubahan>'`",
+		"  User asks: 'Jalankan uname -a dan whoami' -> call shell with: `omo -p --approve --session-dir ~/.omo/agent/sessions/prabu-telegram --session-id telegram-prabu 'Jalankan uname -a dan whoami lalu laporkan hasil persisnya'`",
+		"  User asks: 'lihat isi folder home' -> call shell with: `omo -p --approve --session-dir ~/.omo/agent/sessions/prabu-telegram --session-id telegram-prabu 'Lihat isi folder home dan laporkan isinya'`",
+		"  User asks: 'ubah file config X' -> call shell with: `omo -p --approve --session-dir ~/.omo/agent/sessions/prabu-telegram --session-id telegram-prabu 'Ubah file config X: <deskripsi perubahan>'`",
 		"Pass the user's request, relevant context, and constraints to OMO. Wait for the process to finish, inspect its exit status and output, then report the result. Never claim OMO completed work when it failed or did not run. If OMO reports an error, report that error faithfully.",
 		"A request for the contents of a directory, a file, or any system state is NEVER small talk — it is an execution task and MUST go through `omo` via a native tool call.",
 		"Always emit tool calls using the NATIVE tool-call syntax of this runtime. NEVER emit a tool call as raw text such as `<function_call>`, `<function_calls>`, `<tool_call>`, or JSON in a code block. Raw text tool-call syntax is rejected and will leak into the conversation. If a task requires running a program, emit a real native tool call for the shell tool, never plain text.",
