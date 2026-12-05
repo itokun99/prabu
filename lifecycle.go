@@ -122,7 +122,19 @@ func runUninstall(ctx context.Context, args []string, streams cliStreams) error 
 			}
 		}
 	}
+	for _, timerAction := range []string{"disable", "stop"} {
+		if err := runner.run(ctx, commandSpec{
+			operation: "disable prabu retention timer",
+			program:   "systemctl",
+			args:      []string{"--user", timerAction, "prabu-retention.timer"},
+		}); err != nil {
+			return err
+		}
+	}
 	if err := removeServicePathDropIn(home); err != nil {
+		return err
+	}
+	if err := removeRetentionTimer(home); err != nil {
 		return err
 	}
 	if manifest.ServiceManaged {

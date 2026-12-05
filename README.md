@@ -89,11 +89,14 @@ The agent's `SOUL.md` instructs ZeroClaw to delegate execution tasks through OMO
 ./prabu doctor --home "$HOME"
 ./prabu update --home "$HOME" --yes
 ./prabu uninstall --home "$HOME" --yes
+./prabu prune-sessions --home "$HOME"
 ```
 
-`doctor` checks the managed binaries, ZeroClaw config, OMO instruction file, systemd service override, and active user service. It does not verify that OMO provider credentials work; use `omo doctor` or run a small delegated task to check authentication.
+`doctor` checks the managed binaries, ZeroClaw config, OMO instruction file, systemd service override, active user service, and the OMO session retention timer. It does not verify that OMO provider credentials work; use `omo doctor` or run a small delegated task to check authentication.
 
 `update` uses ZeroClaw's updater, refreshes OMO Native using its official installer or package update command, then restarts the managed ZeroClaw service. `uninstall --yes` removes the Prabu-managed service and only binaries Prabu installed. It preserves `~/.zeroclaw`, `~/.omo`, credentials, agent workspaces, and memory.
+
+`prune-sessions` removes delegated OMO Telegram session artifacts under `~/.omo/agent/sessions/prabu-telegram` that have not been modified for 30 days. `setup` installs the `prabu-retention` systemd user unit and timer that runs this command daily; `doctor` verifies the timer is active, and `uninstall` disables and removes it. Session files outside `prabu-telegram` are never touched.
 
 ## Repository structure
 

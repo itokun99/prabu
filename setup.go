@@ -158,10 +158,14 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 	}); err != nil {
 		return err
 	}
+	if err := installRetentionTimer(ctx, home, runner); err != nil {
+		return err
+	}
 
 	fmt.Fprintln(streams.out, "Prabu setup complete.")
 	fmt.Fprintln(streams.out, "ZeroClaw will answer direct messages, group mentions, and topic replies.")
 	fmt.Fprintf(streams.out, "OMO execution is available through %s.\n", omo)
+	fmt.Fprintln(streams.out, "Delegated OMO sessions older than 30 days are pruned daily by the prabu-retention systemd timer.")
 	fmt.Fprintln(streams.out, "If OMO is not authenticated on this host, run `omo login` before delegating work.")
 	fmt.Fprintln(streams.out, "Authorize your Telegram account with ZeroClaw's pairing flow before using the bot in groups.")
 	return nil

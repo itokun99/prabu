@@ -193,7 +193,7 @@ set -eu
 case " $* " in
   *" is-active "*) printf 'active\n'; exit 0 ;;
 esac
-printf 'systemctl %s %s\n' "${1:-}" "${2:-}" >> "$PRABU_CALL_LOG"
+printf 'systemctl %s %s %s\n' "${1:-}" "${2:-}" "${3:-}" >> "$PRABU_CALL_LOG"
 `,
 		"sudo": `#!/bin/sh
 set -eu

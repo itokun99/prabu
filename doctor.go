@@ -62,6 +62,24 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 	if err != nil || !strings.Contains(string(dropIn), managedMarker) {
 		problems = append(problems, "ZeroClaw service PATH override is missing")
 	}
+	retentionUnit, retentionTimer := retentionUnitPaths(home)
+	unitContent, err := os.ReadFile(retentionUnit)
+	if err != nil || !strings.Contains(string(unitContent), managedMarker) {
+		problems = append(problems, "OMO session retention unit is missing")
+	} else {
+		timerContent, timerErr := os.ReadFile(retentionTimer)
+		if timerErr != nil || !strings.Contains(string(timerContent), managedMarker) {
+			problems = append(problems, "OMO session retention timer is missing")
+		}
+	}
+	timerStatus, err := runner.output(ctx, commandSpec{
+		operation: "check prabu retention timer",
+		program:   "systemctl",
+		args:      []string{"--user", "is-active", "prabu-retention.timer"},
+	})
+	if err != nil || strings.TrimSpace(string(timerStatus)) != "active" {
+		problems = append(problems, "OMO session retention timer is not active")
+	}
 	instructions, err := os.ReadFile(filepath.Join(home, agentWorkspace, "SOUL.md"))
 	if err != nil || len(strings.TrimSpace(string(instructions))) == 0 {
 		problems = append(problems, "ZeroClaw OMO delegation instructions are missing")
