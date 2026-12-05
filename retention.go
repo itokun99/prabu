@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -67,6 +69,67 @@ func installRetentionTimer(ctx context.Context, home string, runner commandRunne
 		}
 	}
 	return nil
+}
+
+// installOMOHostService writes and enables the systemd user unit that
+// keeps the OMO RPC host alive for bridge delegation.
+func installOMOHostService(ctx context.Context, home, omoPath string, runner commandRunner) error {
+	path := filepath.Join(home, ".config", "systemd", "user", omoHostUnitName)
+	content := omoHostUnitContent(omoPath)
+	if existing, err := os.ReadFile(path); err == nil {
+		if !strings.Contains(string(existing), managedMarker) {
+			return fmt.Errorf("refusing to overwrite unmanaged systemd unit %s", path)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read systemd unit %s: %w", path, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create systemd user directory: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		return fmt.Errorf("write systemd unit %s: %w", path, err)
+	}
+	for _, step := range []struct {
+		operation string
+		args      []string
+	}{
+		{operation: "reload user systemd configuration", args: []string{"--user", "daemon-reload"}},
+		{operation: "enable OMO RPC host service", args: []string{"--user", "enable", "--now", omoHostUnitName}},
+	} {
+		if err := runner.run(ctx, commandSpec{
+			operation: step.operation,
+			program:   "systemctl",
+			args:      step.args,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// registerBridgeConfig applies the MCP server registration patch through
+// zeroclaw config patch so the bridge tools reach the prabu agent.
+func registerBridgeConfig(ctx context.Context, home, prabuPath, zeroClaw string, runner commandRunner) error {
+	patch, err := json.Marshal(bridgeConfigPatchOperations(home, prabuPath))
+	if err != nil {
+		return fmt.Errorf("encode bridge config patch: %w", err)
+	}
+	return runner.run(ctx, commandSpec{
+		operation: "register prabu bridge MCP server",
+		program:   zeroClaw,
+		args:      []string{"config", "patch", "-"},
+		stdin:     bytes.NewReader(patch),
+		quiet:     true,
+	})
+}
+
+// writeBridgeAgentInstructions replaces the managed SOUL.md block with the
+// v2 assistant-profile delegation contract.
+func writeBridgeAgentInstructions(home string) error {
+	path := filepath.Join(home, agentWorkspace, "SOUL.md")
+	start := "<!-- prabu:omo-delegation:start -->"
+	end := "<!-- prabu:omo-delegation:end -->"
+	return upsertManagedBlock(path, start, end, bridgeSOULBlock(home))
 }
 
 // pruneStaleSessions removes session files under sessionDir that have not

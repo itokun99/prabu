@@ -131,6 +131,18 @@ func runUninstall(ctx context.Context, args []string, streams cliStreams) error 
 			return err
 		}
 	}
+	for _, hostAction := range []string{"disable", "stop"} {
+		if err := runner.run(ctx, commandSpec{
+			operation: "disable OMO RPC host service",
+			program:   "systemctl",
+			args:      []string{"--user", hostAction, omoHostUnitName},
+		}); err != nil {
+			return err
+		}
+	}
+	if err := removeOMOHostUnit(home); err != nil {
+		return err
+	}
 	if err := removeServicePathDropIn(home); err != nil {
 		return err
 	}
@@ -198,6 +210,26 @@ func removeServicePathDropIn(home string) error {
 	}
 	if err := os.Remove(path); err != nil {
 		return fmt.Errorf("remove Prabu ZeroClaw service override: %w", err)
+	}
+	return nil
+}
+
+// removeOMOHostUnit deletes the prabu-owned OMO RPC host unit. Unmanaged
+// files (no marker) are left alone.
+func removeOMOHostUnit(home string) error {
+	path := filepath.Join(home, ".config", "systemd", "user", omoHostUnitName)
+	content, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read OMO host unit %s: %w", path, err)
+	}
+	if !strings.Contains(string(content), managedMarker) {
+		return nil
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove OMO host unit %s: %w", path, err)
 	}
 	return nil
 }

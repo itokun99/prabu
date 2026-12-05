@@ -20,6 +20,7 @@ type lifecycleFixture struct {
 	secretPath         string
 	retentionUnitPath  string
 	retentionTimerPath string
+	omoHostUnitPath    string
 }
 
 func TestDoctor_reportsReadyForInstalledPrabuStack(t *testing.T) {
@@ -113,7 +114,7 @@ func TestUninstall_removesManagedRuntimeButPreservesUserData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prabu uninstall failed: %v\n%s", err, output)
 	}
-	for _, path := range []string{fixture.zeroPath, fixture.omoPath, fixture.unitPath, fixture.dropInPath, fixture.manifestPath, fixture.retentionUnitPath, fixture.retentionTimerPath} {
+	for _, path := range []string{fixture.zeroPath, fixture.omoPath, fixture.unitPath, fixture.dropInPath, fixture.manifestPath, fixture.retentionUnitPath, fixture.retentionTimerPath, fixture.omoHostUnitPath} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("managed runtime path remains after uninstall: %s (%v)", path, err)
 		}
@@ -142,6 +143,7 @@ func (cli prabuCLI) installLifecycleState(t *testing.T) lifecycleFixture {
 		secretPath:         filepath.Join(cli.home, ".zeroclaw", "secrets", "telegram.enc"),
 		retentionUnitPath:  filepath.Join(cli.home, ".config", "systemd", "user", "prabu-retention.service"),
 		retentionTimerPath: filepath.Join(cli.home, ".config", "systemd", "user", "prabu-retention.timer"),
+		omoHostUnitPath:    filepath.Join(cli.home, ".config", "systemd", "user", omoHostUnitName),
 	}
 	for _, directory := range []string{
 		filepath.Dir(paths.configPath),
@@ -193,6 +195,13 @@ optional = []
 
 [shell_tool]
 timeout_secs = 1800
+
+[[mcp.servers]]
+name = "prabu-bridge"
+command = "prabu"
+
+[mcp_bundles.prabu]
+servers = ["prabu-bridge"]
 `), 0o600)
 	writeTestFile(t, paths.soulPath, []byte("operator-authored workspace data\n"), 0o600)
 	writeTestFile(t, paths.unitPath, []byte("[Service]\nExecStart=/managed/zeroclaw\n"), 0o600)
@@ -200,6 +209,7 @@ timeout_secs = 1800
 	writeTestFile(t, paths.secretPath, []byte("enc:fixture\n"), 0o600)
 	writeTestFile(t, paths.retentionUnitPath, []byte(managedMarker+"\n[Service]\nExecStart=/usr/local/bin/prabu prune-sessions\n"), 0o600)
 	writeTestFile(t, paths.retentionTimerPath, []byte(managedMarker+"\n[Timer]\nOnCalendar=daily\n"), 0o600)
+	writeTestFile(t, paths.omoHostUnitPath, []byte(managedMarker+"\n[Service]\nExecStart=/usr/local/bin/omo host ensure\n"), 0o600)
 	manifest, err := json.Marshal(struct {
 		Version           int    `json:"version"`
 		ZeroClawPath      string `json:"zeroclaw_path"`

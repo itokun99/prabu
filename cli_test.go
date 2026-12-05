@@ -87,10 +87,13 @@ func TestSetup_writesMentionRoutingAndOMOShellConfig(t *testing.T) {
 	if len(bytes.TrimSpace(soul)) == 0 {
 		t.Fatal("ZeroClaw agent workspace must contain its OMO delegation instructions")
 	}
-	for _, want := range []string{"--session-dir", "--session-id telegram-prabu"} {
+	for _, want := range []string{"omo_task", "omo_answer", "prabu-bridge"} {
 		if !bytes.Contains(soul, []byte(want)) {
-			t.Errorf("SOUL.md missing OMO session directive %q:\n%s", want, soul)
+			t.Errorf("SOUL.md missing v2 delegation directive %q:\n%s", want, soul)
 		}
+	}
+	if bytes.Contains(soul, []byte("omo -p --approve --session-dir")) {
+		t.Errorf("SOUL.md must not prescribe the v1 single-session delegation:\n%s", soul)
 	}
 	if bytes.Contains(soul, []byte("<chat_id>")) || bytes.Contains(soul, []byte("<user_id>")) {
 		t.Errorf("SOUL.md must not carry literal chat/user placeholders:\n%s", soul)
@@ -153,6 +156,62 @@ func TestSetup_withoutTokenPreservesExistingConfig(t *testing.T) {
 	}
 }
 
+func TestSetup_installsV2BridgeArtifacts(t *testing.T) {
+	cli := newPrabuCLI(t)
+	output, err := cli.run(t, prabuInvocation{
+		token: "test-token",
+		args: []string{
+			"setup",
+			"--home", cli.home,
+			"--provider", "ollama",
+			"--model", "llama3.1",
+			"--yes",
+		},
+	})
+	if err != nil {
+		t.Fatalf("prabu setup failed: %v\n%s", err, output)
+	}
+
+	hostUnit := filepath.Join(cli.home, ".config", "systemd", "user", omoHostUnitName)
+	unitContent := readTestFile(t, hostUnit)
+	if !strings.Contains(string(unitContent), managedMarker) {
+		t.Errorf("OMO host unit missing managed marker:\n%s", unitContent)
+	}
+	if !strings.Contains(string(unitContent), "host ensure") {
+		t.Errorf("OMO host unit must run omo host ensure:\n%s", unitContent)
+	}
+	calls := string(readTestFile(t, cli.callLog))
+	for _, want := range []string{
+		"systemctl --user enable --now prabu-omo-host.service",
+		"bridge registered",
+	} {
+		if !strings.Contains(calls, want) {
+			t.Errorf("setup must produce %q, call log:\n%s", want, calls)
+		}
+	}
+	soul := string(readTestFile(t, filepath.Join(cli.home, ".zeroclaw", "agents", "prabu", "workspace", "SOUL.md")))
+	if !strings.Contains(soul, "TASK BRIEF") {
+		t.Errorf("SOUL.md must teach brief-sharpening:\n%s", soul)
+	}
+}
+
+func TestDoctor_requiresOMOHostService(t *testing.T) {
+	cli := newPrabuCLI(t)
+	cli.installLifecycleState(t)
+	if err := os.Remove(filepath.Join(cli.home, ".config", "systemd", "user", omoHostUnitName)); err != nil {
+		t.Fatal(err)
+	}
+	output, err := cli.run(t, prabuInvocation{
+		args: []string{"doctor", "--home", cli.home},
+	})
+	if err == nil {
+		t.Fatalf("doctor accepted a missing OMO host service:\n%s", output)
+	}
+	if !strings.Contains(output, "OMO RPC host service") {
+		t.Fatalf("doctor must name the OMO host service problem:\n%s", output)
+	}
+}
+
 func newPrabuCLI(t *testing.T) prabuCLI {
 	t.Helper()
 	home := t.TempDir()
@@ -167,15 +226,22 @@ if [ "${1:-}" = "config" ] && [ "${2:-}" = "patch" ]; then
   patch="$(cat)"
   case "$patch" in
     *'"path":"/channels/telegram/prabu/bot_token"'*'"value":"test-token"'*) ;;
+    *'"path":"/mcp/servers/-"'*'"prabu-bridge"'*) echo 'bridge registered' >> "$PRABU_CALL_LOG" ;;
     *) printf 'missing Telegram secret patch\n' >&2; exit 24 ;;
   esac
   case "$patch" in
     *'"path":"/channels/telegram/prabu/enabled"'*'"value":true'*) ;;
+    *'"path":"/mcp/servers/-"'*) ;;
+    *'"path":"/mcp_bundles/prabu/servers"'*) ;;
+    *'"path":"/agents/prabu/mcp_bundles"'*) ;;
     *) printf 'missing channel activation patch\n' >&2; exit 25 ;;
   esac
   config="$HOME/.zeroclaw/config.toml"
   sed 's/^enabled = false$/enabled = true/' "$config" > "$config.tmp"
   mv "$config.tmp" "$config"
+  case "$patch" in
+    *'/mcp/servers/-'*) printf '\n[[mcp.servers]]\nname = "prabu-bridge"\ncommand = "prabu"\n\n[mcp_bundles.prabu]\nservers = ["prabu-bridge"]\n' >> "$config" ;;
+  esac
 fi
 if [ "${1:-}" = "update" ]; then
   printf 'updated\n' > "$HOME/.prabu-zero-updated"
@@ -193,7 +259,7 @@ set -eu
 case " $* " in
   *" is-active "*) printf 'active\n'; exit 0 ;;
 esac
-printf 'systemctl %s %s %s\n' "${1:-}" "${2:-}" "${3:-}" >> "$PRABU_CALL_LOG"
+printf 'systemctl %s %s %s %s\n' "${1:-}" "${2:-}" "${3:-}" "${4:-}" >> "$PRABU_CALL_LOG"
 `,
 		"sudo": `#!/bin/sh
 set -eu

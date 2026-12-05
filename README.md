@@ -5,18 +5,19 @@
 Prabu bootstraps a personal AI assistant on a Linux homelab. It installs and configures [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) as the Telegram-facing assistant and [OMO Native](https://github.com/code-yeongyu/oh-my-openagent) as its delegated execution harness.
 
 ```text
-You in Telegram ──DM or mention──> ZeroClaw ──shell: omo -p──> OMO Native
-                                      └──────── final result ────────> You
+You in Telegram ──DM or mention──> ZeroClaw ──MCP: prabu-bridge──> OMO RPC host ──> OMO Native
+                                      └──────── final result + questions ────────> You
 ```
 
-ZeroClaw owns Telegram polling, authorization, chat sessions, and forum-topic reply routing. OMO runs execution tasks when ZeroClaw delegates through its shell tool. Prabu does not run a Telegram bot, webhook, OpenCode server, or MCP bridge.
+ZeroClaw owns Telegram polling, authorization, chat sessions, and forum-topic reply routing. The prabu bridge (`prabu bridge`) is an MCP stdio server exposing `omo_task`, `omo_status`, and `omo_answer`; it talks to OMO's RPC host (`omo host ensure`, socket `~/.omo/agent/rpc/rpc.sock`) and gives every task its own OMO session, so concurrent Telegram turns no longer serialize on one shared session. OMO questions raised mid-task flow back through `omo_answer` so the user can answer them from Telegram.
 
 ## What setup does
 
 - Installs ZeroClaw and OMO Native using their official installers.
-- Configures ZeroClaw with a model provider, a Telegram channel, and an agent instruction to delegate execution to OMO using `omo -p --approve --no-session`.
-- Enables replies to direct messages and group mentions. Telegram forum-topic replies remain in their originating topic; `/topic` lifecycle commands are not part of Prabu.
-- Keeps the shell tool restricted to the `omo` executable, runs it in ZeroClaw's workspace, and gives it a bounded 30-minute timeout.
+- Configures ZeroClaw with a model provider, a Telegram channel, and agent instructions that delegate execution to OMO through the prabu-bridge MCP tools.
+- Registers the prabu-bridge MCP server in ZeroClaw and grants it to the prabu agent through `mcp_bundles`.
+- Installs and enables `prabu-omo-host.service`, a oneshot user unit that runs `omo host ensure` so the OMO RPC host is up after boot and login.
+- Keeps the shell tool restricted to the `omo` executable with a bounded 30-minute timeout; execution goes through the bridge.
 - Installs and starts ZeroClaw's user-scoped systemd service, adds OMO's install directory to its `PATH`, and enables systemd lingering.
 - Stores the Telegram token through ZeroClaw's secret-aware config interface; the token is not written to `config.toml`.
 
@@ -98,6 +99,8 @@ The agent's `SOUL.md` instructs ZeroClaw to delegate execution tasks through OMO
 
 `prune-sessions` removes delegated OMO Telegram session artifacts under `~/.omo/agent/sessions/prabu-telegram` that have not been modified for 30 days. `setup` installs the `prabu-retention` systemd user unit and timer that runs this command daily; `doctor` verifies the timer is active, and `uninstall` disables and removes it. Session files outside `prabu-telegram` are never touched.
 
+`prabu bridge [--home <path>]` runs the v2 MCP stdio server (normally spawned by ZeroClaw, not by hand). It connects to the OMO RPC host socket and exposes `omo_task`, `omo_status`, and `omo_answer`. Use it directly only for diagnostics: send MCP `initialize` / `tools/list` / `tools/call` JSON-RPC lines on stdin.
+
 ## Repository structure
 
 ```text
@@ -106,6 +109,9 @@ cli.go           command dispatch and flags
 setup.go         ZeroClaw/OMO setup orchestration
 setup_input.go   setup flags, validation, and confirmation
 setup_config.go  ZeroClaw config patch, SOUL.md, and systemd PATH override
+bridge.go         MCP stdio server + OMO RPC client (omo_task/omo_status/omo_answer)
+bridge_config.go  OMO host unit, MCP registration patch, v2 SOUL block
+retention.go     session retention, systemd timer, bridge setup helpers
 install.go       official installer and subprocess handling
 manifest.go      managed install state
 doctor.go        runtime readiness checks

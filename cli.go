@@ -33,6 +33,8 @@ func runCLI(ctx context.Context, args []string, streams cliStreams) error {
 		return runUninstall(ctx, args[1:], streams)
 	case "prune-sessions":
 		return runPrune(ctx, args[1:], streams)
+	case "bridge":
+		return runBridge(ctx, args[1:], streams)
 	case "version", "--version":
 		fmt.Fprintf(streams.out, "prabu %s\n", version)
 		return nil
@@ -50,6 +52,7 @@ Usage:
   prabu update --yes [--home <path>]
   prabu uninstall --yes [--home <path>]
   prabu prune-sessions [--home <path>]
+  prabu bridge [--home <path>]
 
 setup installs ZeroClaw and OMO Native, configures Telegram mention/topic
 routing, and delegates execution through the OMO shell command `+"`omo -p`"+`.`)

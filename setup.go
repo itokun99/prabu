@@ -161,6 +161,23 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 	if err := installRetentionTimer(ctx, home, runner); err != nil {
 		return err
 	}
+	if err := installOMOHostService(ctx, home, omo, runner); err != nil {
+		return err
+	}
+	prabuPath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("locate the prabu executable: %w", err)
+	}
+	prabuPath, err = filepath.EvalSymlinks(prabuPath)
+	if err != nil {
+		return fmt.Errorf("resolve the prabu executable path: %w", err)
+	}
+	if err := registerBridgeConfig(ctx, home, prabuPath, zeroClaw, runner); err != nil {
+		return err
+	}
+	if err := writeBridgeAgentInstructions(home); err != nil {
+		return err
+	}
 
 	fmt.Fprintln(streams.out, "Prabu setup complete.")
 	fmt.Fprintln(streams.out, "ZeroClaw will answer direct messages, group mentions, and topic replies.")
