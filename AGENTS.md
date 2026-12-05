@@ -14,9 +14,12 @@ Prabu is a Go 1.26 standard-library-only CLI that bootstraps a homelab AI stack:
 prabu/
 ├── main.go          # Entry point; signal-aware context → runCLI
 ├── cli.go           # Command dispatch, usage, shared flag parsing
-├── setup.go         # setup: install ZeroClaw/OMO, seed config, start service
+├── setup.go         # setup: install ZeroClaw/OMO, seed config, start service, bridge + host unit
 ├── setup_input.go   # setup flags, validation, terminal token prompt
-├── setup_config.go  # ZeroClaw config seed/patch, SOUL.md, systemd PATH drop-in
+├── setup_config.go  # ZeroClaw config seed/patch, v1 SOUL block builder, systemd PATH drop-in
+├── bridge.go        # v2: MCP stdio server + OMO RPC client (omo_task/omo_status/omo_answer)
+├── bridge_config.go # v2: OMO host unit content, MCP registration patch, SOUL v2 block
+├── retention.go     # prune-sessions command, systemd retention timer, setup helpers
 ├── install.go       # Installer download, subprocess runner, child env sanitizing
 ├── manifest.go      # ~/.config/prabu/install.json read/write (Version must be 1)
 ├── doctor.go        # doctor: readiness checks against manifest + live files
@@ -37,8 +40,12 @@ prabu/
 | Credential routing | `setup.go` + `setup_config.go` | token → stdin of `zeroclaw config patch -` |
 | PATH for systemd service | `setup_config.go:writeServicePathDropIn` | drop-in at `~/.config/systemd/user/zeroclaw.service.d/10-prabu-omo.conf` |
 | Install state | `manifest.go` | `~/.config/prabu/install.json`, mode 0600 |
-| Readiness checks | `doctor.go` | checks binaries, config strings, service, drop-in, SOUL.md |
+| Readiness checks | `doctor.go` | checks binaries, config strings, service, drop-in, SOUL.md, retention timer, OMO host unit, bridge registration |
 | Update/uninstall safety | `lifecycle.go` | refuses to touch paths outside the manifest |
+| MCP bridge tools | `bridge.go` | `prabu bridge` — MCP stdio server; RPC client speaks JSON lines to `~/.omo/agent/rpc/rpc.sock` |
+| OMO RPC protocol | `bridge.go` (`rpcEnvelope`, `awaitResponse`, `drainTurnEvents`) | requests `{id,type,...}`; responses `{id,type:"response",success}`; events `message_start/end`, `entry_appended`, `extension_ui_request` |
+| Bridge registration | `bridge_config.go` | `[[mcp.servers]]` append + `mcp_bundles` grant via `zeroclaw config patch` |
+| Session retention | `retention.go` | `prabu prune-sessions`; scope `~/.omo/agent/sessions/prabu-telegram` only |
 
 ## CODE MAP
 
