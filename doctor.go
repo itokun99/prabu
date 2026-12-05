@@ -46,6 +46,9 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 				problems = append(problems, "ZeroClaw config is missing "+required)
 			}
 		}
+		if !strings.Contains(string(config), "prabu-bridge") {
+			problems = append(problems, "prabu bridge MCP server is not registered")
+		}
 	}
 	if !manifest.ServiceManaged {
 		problems = append(problems, "ZeroClaw service is not managed by Prabu")
@@ -61,6 +64,41 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 	dropIn, err := os.ReadFile(filepath.Join(home, ".config", "systemd", "user", "zeroclaw.service.d", "10-prabu-omo.conf"))
 	if err != nil || !strings.Contains(string(dropIn), managedMarker) {
 		problems = append(problems, "ZeroClaw service PATH override is missing")
+	}
+	retentionUnit, retentionTimer := retentionUnitPaths(home)
+	unitContent, err := os.ReadFile(retentionUnit)
+	if err != nil || !strings.Contains(string(unitContent), managedMarker) {
+		problems = append(problems, "OMO session retention unit is missing")
+	} else {
+		timerContent, timerErr := os.ReadFile(retentionTimer)
+		if timerErr != nil || !strings.Contains(string(timerContent), managedMarker) {
+			problems = append(problems, "OMO session retention timer is missing")
+		}
+	}
+	timerStatus, err := runner.output(ctx, commandSpec{
+		operation: "check prabu retention timer",
+		program:   "systemctl",
+		args:      []string{"--user", "is-active", "prabu-retention.timer"},
+	})
+	if err != nil || strings.TrimSpace(string(timerStatus)) != "active" {
+		problems = append(problems, "OMO session retention timer is not active")
+	}
+	hostUnit := filepath.Join(home, ".config", "systemd", "user", omoHostUnitName)
+	hostContent, err := os.ReadFile(hostUnit)
+	if err != nil || !strings.Contains(string(hostContent), managedMarker) {
+		problems = append(problems, "OMO RPC host service unit is missing")
+	} else {
+		hostStatus, err := runner.output(ctx, commandSpec{
+			operation: "check OMO RPC host service",
+			program:   "systemctl",
+			args:      []string{"--user", "is-active", omoHostUnitName},
+		})
+		if err != nil || strings.TrimSpace(string(hostStatus)) != "active" {
+			problems = append(problems, "OMO RPC host service is not active")
+		}
+	}
+	if strings.Contains(string(config), "opencode_cli") {
+		problems = append(problems, "ZeroClaw config enables opencode_cli")
 	}
 	instructions, err := os.ReadFile(filepath.Join(home, agentWorkspace, "SOUL.md"))
 	if err != nil || len(strings.TrimSpace(string(instructions))) == 0 {

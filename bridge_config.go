@@ -1,0 +1,83 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+const omoHostUnitName = "prabu-omo-host.service"
+
+// omoHostUnitContent builds the systemd user unit that keeps the OMO RPC
+// host alive. The host daemon is launched via `omo host ensure`, which
+// starts or reuses the shared RPC host bound to ~/.omo/agent/rpc/rpc.sock.
+func omoHostUnitContent(omoPath string) string {
+	return strings.Join([]string{
+		managedMarker,
+		"[Unit]",
+		"Description=Prabu: OMO Native RPC host for delegated tasks",
+		"After=network-online.target",
+		"",
+		"[Service]",
+		"Type=oneshot",
+		"RemainAfterExit=yes",
+		"ExecStart=" + omoPath + " host ensure",
+		"",
+		"[Install]",
+		"WantedBy=default.target",
+		"",
+	}, "\n")
+}
+
+// bridgeConfigPatchOperations returns ZeroClaw config patch operations that
+// register the prabu bridge as an MCP stdio server and grant it to the prabu
+// agent through an mcp_bundles bundle.
+func bridgeConfigPatchOperations(home, prabuPath string) []configPatchOperation {
+	server := map[string]any{
+		"name":      "prabu-bridge",
+		"transport": "stdio",
+		"command":   prabuPath,
+		"args":      []string{"bridge", "--home", home},
+	}
+	return []configPatchOperation{
+		{Operation: "add", Path: "/mcp/servers/-", Value: mustJSON(server)},
+		{Operation: "add", Path: "/mcp_bundles/prabu/servers", Value: mustJSON([]string{"prabu-bridge"})},
+		{Operation: "add", Path: "/agents/prabu/mcp_bundles", Value: mustJSON([]string{"prabu"})},
+	}
+}
+
+func mustJSON(value any) json.RawMessage {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return json.RawMessage("null")
+	}
+	return encoded
+}
+
+// bridgeSOULBlock is the v2 assistant-profile delegation block for SOUL.md.
+// Instructions are Indonesian (user's language); task briefs handed to omo
+// are English.
+func bridgeSOULBlock(home string) string {
+	start := "<!-- prabu:omo-delegation:start -->"
+	end := "<!-- prabu:omo-delegation:end -->"
+	lines := []string{
+		start,
+		"Kamu adalah asisten Telegram untuk instalasi ZeroClaw ini. Bahasa percakapan: Indonesia. Tugaskan eksekusi apa pun yang menyentuh kode, file, shell, atau sistem ke OMO Native lewat tools MCP prabu-bridge.",
+		"",
+		"## Cara mendelegasikan (WAJIB)",
+		"1. Kumpulkan konteks dengan file tools bawaan (read/grep/glob) kalau perlu — tidak perlu shell.",
+		"2. Susun TASK BRIEF dalam BAHASA INGGRIS: goal lengkap, konteks repo/file yang relevan, constraints, dan acceptance criteria. Jangan kirim perintah mentah user — terjemahkan jadi brief teknis yang berdiri sendiri.",
+		"3. Panggil tool `omo_task` dengan argument {\"task\": \"<brief>\"}. Setiap task berjalan di session omo tersendiri; task paralel aman.",
+		"4. Baca hasilnya. Kalau ada `pendingQuestions`, tanyakan ke user di Telegram dengan teks pertanyaan yang jelas, lalu kirim jawaban user lewat `omo_answer` {\"questionId\": ..., \"answer\": ...} dan laporkan lanjutannya.",
+		"5. Laporkan hasil ke user secara ringkas dalam bahasa Indonesia. Jangan pernah mengklaim omo selesai kalau tool error atau balasannya error.",
+		"",
+		"## Larangan",
+		"- JANGAN menjalankan shell command apa pun selain melalui tools prabu-bridge. allowed_commands tetap hanya `omo`.",
+		"- JANGAN memakai `omo -p --approve` satu session lama (v1) — pakai `omo_task`.",
+		"- JANGAN menyerahkan token/secret ke dalam task brief.",
+		"- Jangan pakai tool opencode_cli.",
+		"",
+		"Small talk biasa (sapaan, terima kasih) dijawab langsung tanpa tool call.",
+		end,
+	}
+	return strings.Join(lines, "\n")
+}

@@ -10,14 +10,17 @@ import (
 )
 
 type lifecycleFixture struct {
-	configPath   string
-	soulPath     string
-	zeroPath     string
-	omoPath      string
-	unitPath     string
-	dropInPath   string
-	manifestPath string
-	secretPath   string
+	configPath         string
+	soulPath           string
+	zeroPath           string
+	omoPath            string
+	unitPath           string
+	dropInPath         string
+	manifestPath       string
+	secretPath         string
+	retentionUnitPath  string
+	retentionTimerPath string
+	omoHostUnitPath    string
 }
 
 func TestDoctor_reportsReadyForInstalledPrabuStack(t *testing.T) {
@@ -111,7 +114,7 @@ func TestUninstall_removesManagedRuntimeButPreservesUserData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prabu uninstall failed: %v\n%s", err, output)
 	}
-	for _, path := range []string{fixture.zeroPath, fixture.omoPath, fixture.unitPath, fixture.dropInPath, fixture.manifestPath} {
+	for _, path := range []string{fixture.zeroPath, fixture.omoPath, fixture.unitPath, fixture.dropInPath, fixture.manifestPath, fixture.retentionUnitPath, fixture.retentionTimerPath, fixture.omoHostUnitPath} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("managed runtime path remains after uninstall: %s (%v)", path, err)
 		}
@@ -130,14 +133,17 @@ func TestUninstall_removesManagedRuntimeButPreservesUserData(t *testing.T) {
 func (cli prabuCLI) installLifecycleState(t *testing.T) lifecycleFixture {
 	t.Helper()
 	paths := lifecycleFixture{
-		configPath:   filepath.Join(cli.home, ".zeroclaw", "config.toml"),
-		soulPath:     filepath.Join(cli.home, ".zeroclaw", "agents", "prabu", "workspace", "SOUL.md"),
-		zeroPath:     filepath.Join(cli.home, ".cargo", "bin", "zeroclaw"),
-		omoPath:      filepath.Join(cli.home, ".local", "bin", "omo"),
-		unitPath:     filepath.Join(cli.home, ".config", "systemd", "user", "zeroclaw.service"),
-		dropInPath:   filepath.Join(cli.home, ".config", "systemd", "user", "zeroclaw.service.d", "10-prabu-omo.conf"),
-		manifestPath: filepath.Join(cli.home, ".config", "prabu", "install.json"),
-		secretPath:   filepath.Join(cli.home, ".zeroclaw", "secrets", "telegram.enc"),
+		configPath:         filepath.Join(cli.home, ".zeroclaw", "config.toml"),
+		soulPath:           filepath.Join(cli.home, ".zeroclaw", "agents", "prabu", "workspace", "SOUL.md"),
+		zeroPath:           filepath.Join(cli.home, ".cargo", "bin", "zeroclaw"),
+		omoPath:            filepath.Join(cli.home, ".local", "bin", "omo"),
+		unitPath:           filepath.Join(cli.home, ".config", "systemd", "user", "zeroclaw.service"),
+		dropInPath:         filepath.Join(cli.home, ".config", "systemd", "user", "zeroclaw.service.d", "10-prabu-omo.conf"),
+		manifestPath:       filepath.Join(cli.home, ".config", "prabu", "install.json"),
+		secretPath:         filepath.Join(cli.home, ".zeroclaw", "secrets", "telegram.enc"),
+		retentionUnitPath:  filepath.Join(cli.home, ".config", "systemd", "user", "prabu-retention.service"),
+		retentionTimerPath: filepath.Join(cli.home, ".config", "systemd", "user", "prabu-retention.timer"),
+		omoHostUnitPath:    filepath.Join(cli.home, ".config", "systemd", "user", omoHostUnitName),
 	}
 	for _, directory := range []string{
 		filepath.Dir(paths.configPath),
@@ -189,11 +195,21 @@ optional = []
 
 [shell_tool]
 timeout_secs = 1800
+
+[[mcp.servers]]
+name = "prabu-bridge"
+command = "prabu"
+
+[mcp_bundles.prabu]
+servers = ["prabu-bridge"]
 `), 0o600)
 	writeTestFile(t, paths.soulPath, []byte("operator-authored workspace data\n"), 0o600)
 	writeTestFile(t, paths.unitPath, []byte("[Service]\nExecStart=/managed/zeroclaw\n"), 0o600)
 	writeTestFile(t, paths.dropInPath, []byte(managedMarker+"\n[Service]\nEnvironment=PATH=%h/.local/bin\n"), 0o600)
 	writeTestFile(t, paths.secretPath, []byte("enc:fixture\n"), 0o600)
+	writeTestFile(t, paths.retentionUnitPath, []byte(managedMarker+"\n[Service]\nExecStart=/usr/local/bin/prabu prune-sessions\n"), 0o600)
+	writeTestFile(t, paths.retentionTimerPath, []byte(managedMarker+"\n[Timer]\nOnCalendar=daily\n"), 0o600)
+	writeTestFile(t, paths.omoHostUnitPath, []byte(managedMarker+"\n[Service]\nExecStart=/usr/local/bin/omo host ensure\n"), 0o600)
 	manifest, err := json.Marshal(struct {
 		Version           int    `json:"version"`
 		ZeroClawPath      string `json:"zeroclaw_path"`
