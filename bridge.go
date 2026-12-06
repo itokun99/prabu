@@ -18,7 +18,6 @@ import (
 )
 
 const (
-	bridgeTaskDirName  = "prabu-v2"
 	bridgeTaskTimeout  = 30 * time.Minute
 	bridgeConnectWait  = 10 * time.Second
 	mcpProtocolVersion = "2024-11-05"
@@ -28,13 +27,10 @@ const (
 // directory. Overridable in tests to keep the unix socket path under the
 // OS limit.
 var omoRPCSocketPath = func(home string) string {
-	return filepath.Join(home, ".omo", "agent", "rpc", "rpc.sock")
+	return filepath.Join(home, omoRPCSocketRelPath)
 }
 
 // omoBridgeSessionDir holds per-task session files created by the bridge.
-func omoBridgeSessionDir(home string) string {
-	return filepath.Join(home, ".omo", "agent", "sessions", bridgeTaskDirName)
-}
 
 var taskIDPattern = regexp.MustCompile(`[^a-zA-Z0-9-]+`)
 

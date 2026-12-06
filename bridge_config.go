@@ -5,8 +5,6 @@ import (
 	"strings"
 )
 
-const omoHostUnitName = "prabu-omo-host.service"
-
 // omoHostUnitContent builds the systemd user unit that keeps the OMO RPC
 // host alive. The host daemon is launched via `omo host ensure`, which
 // starts or reuses the shared RPC host bound to ~/.omo/agent/rpc/rpc.sock.

@@ -107,7 +107,7 @@ func TestPruneStaleSessions_reportsUnremovableFiles(t *testing.T) {
 
 func TestPruneSessions_scopesToPrabuV2Directory(t *testing.T) {
 	cli := newPrabuCLI(t)
-	sessionDir := omoBridgeSessionDir2(cli.home)
+	sessionDir := omoBridgeSessionDir(cli.home)
 	sibling := filepath.Join(filepath.Dir(sessionDir), "pc-main")
 	for _, path := range []string{
 		filepath.Join(sessionDir, "stale.jsonl"),

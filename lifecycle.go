@@ -126,7 +126,7 @@ func runUninstall(ctx context.Context, args []string, streams cliStreams) error 
 		if err := runner.run(ctx, commandSpec{
 			operation: "disable prabu retention timer",
 			program:   "systemctl",
-			args:      []string{"--user", timerAction, "prabu-retention.timer"},
+			args:      []string{"--user", timerAction, retentionTimerName},
 		}); err != nil {
 			return err
 		}
@@ -197,7 +197,7 @@ func parseLifecycleOptions(args []string, streams cliStreams, command lifecycleC
 }
 
 func removeServicePathDropIn(home string) error {
-	path := filepath.Join(home, ".config", "systemd", "user", "zeroclaw.service.d", "10-prabu-omo.conf")
+	path := zeroclawServiceDropIn(home)
 	content, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -217,7 +217,7 @@ func removeServicePathDropIn(home string) error {
 // removeOMOHostUnit deletes the prabu-owned OMO RPC host unit. Unmanaged
 // files (no marker) are left alone.
 func removeOMOHostUnit(home string) error {
-	path := filepath.Join(home, ".config", "systemd", "user", omoHostUnitName)
+	path := omoHostUnitPath(home)
 	content, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

@@ -33,7 +33,7 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 	if !executable(manifest.OMOPath) {
 		problems = append(problems, "OMO Native executable is missing")
 	}
-	config, err := os.ReadFile(filepath.Join(home, ".zeroclaw", "config.toml"))
+	config, err := os.ReadFile(zeroclawConfigPath(home))
 	if err != nil {
 		problems = append(problems, "ZeroClaw config is missing")
 	} else {
@@ -67,7 +67,7 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 	if err != nil || strings.TrimSpace(string(status)) != "active" {
 		problems = append(problems, "ZeroClaw systemd service is not active")
 	}
-	dropIn, err := os.ReadFile(filepath.Join(home, ".config", "systemd", "user", "zeroclaw.service.d", "10-prabu-omo.conf"))
+	dropIn, err := os.ReadFile(zeroclawServiceDropIn(home))
 	if err != nil || !strings.Contains(string(dropIn), managedMarker) {
 		problems = append(problems, "ZeroClaw service PATH override is missing")
 	}
@@ -84,12 +84,12 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 	timerStatus, err := runner.output(ctx, commandSpec{
 		operation: "check prabu retention timer",
 		program:   "systemctl",
-		args:      []string{"--user", "is-active", "prabu-retention.timer"},
+		args:      []string{"--user", "is-active", retentionTimerName},
 	})
 	if err != nil || strings.TrimSpace(string(timerStatus)) != "active" {
 		problems = append(problems, "OMO session retention timer is not active")
 	}
-	hostUnit := filepath.Join(home, ".config", "systemd", "user", omoHostUnitName)
+	hostUnit := omoHostUnitPath(home)
 	hostContent, err := os.ReadFile(hostUnit)
 	if err != nil || !strings.Contains(string(hostContent), managedMarker) {
 		problems = append(problems, "OMO RPC host service unit is missing")

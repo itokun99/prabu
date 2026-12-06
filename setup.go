@@ -89,7 +89,7 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 		return err
 	}
 
-	configPath := filepath.Join(home, ".zeroclaw", "config.toml")
+	configPath := zeroclawConfigPath(home)
 	config := setupConfig{
 		provider:    options.provider,
 		model:       options.model,

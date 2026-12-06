@@ -26,16 +26,10 @@ const retentionCutoffEnv = "PRABU_RETENTION_CUTOFF"
 // omoBridgeSessionDir is the OMO session directory the v2 bridge writes
 // per-task session files into (see writeBridgeAgentInstructions). It is
 // the ONLY directory the retention pass ever scans or deletes from.
-func omoBridgeSessionDir2(home string) string {
-	return filepath.Join(home, ".omo", "agent", "sessions", "prabu-v2")
-}
-
 // retentionPaths returns every file prabu owns outside the prabu-v2
 // session directory: the systemd user unit and timer installed by setup.
 func retentionUnitPaths(home string) (unit string, timer string) {
-	directory := filepath.Join(home, ".config", "systemd", "user")
-	return filepath.Join(directory, "prabu-retention.service"),
-		filepath.Join(directory, "prabu-retention.timer")
+	return retentionUnitPath(home), retentionTimerPath(home)
 }
 
 // installRetentionTimer writes the retention unit/timer pair, reloads
@@ -58,7 +52,7 @@ func installRetentionTimer(ctx context.Context, home string, runner commandRunne
 		args      []string
 	}{
 		{operation: "reload user systemd configuration", args: []string{"--user", "daemon-reload"}},
-		{operation: "enable prabu retention timer", args: []string{"--user", "enable", "prabu-retention.timer"}},
+		{operation: "enable prabu retention timer", args: []string{"--user", "enable", retentionTimerName}},
 	} {
 		if err := runner.run(ctx, commandSpec{
 			operation: step.operation,
@@ -74,7 +68,7 @@ func installRetentionTimer(ctx context.Context, home string, runner commandRunne
 // installOMOHostService writes and enables the systemd user unit that
 // keeps the OMO RPC host alive for bridge delegation.
 func installOMOHostService(ctx context.Context, home, omoPath string, runner commandRunner) error {
-	path := filepath.Join(home, ".config", "systemd", "user", omoHostUnitName)
+	path := omoHostUnitPath(home)
 	content := omoHostUnitContent(omoPath)
 	if existing, err := os.ReadFile(path); err == nil {
 		if !strings.Contains(string(existing), managedMarker) {
@@ -213,7 +207,7 @@ func runPrune(ctx context.Context, args []string, streams cliStreams) error {
 		}
 		now = parsed
 	}
-	sessionDir := omoBridgeSessionDir2(home)
+	sessionDir := omoBridgeSessionDir(home)
 	pruned, err := pruneStaleSessions(sessionDir, now)
 	for _, path := range pruned {
 		fmt.Fprintf(streams.out, "pruned %s\n", path)

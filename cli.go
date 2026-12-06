@@ -55,7 +55,8 @@ Usage:
   prabu bridge [--home <path>]
 
 setup installs ZeroClaw and OMO Native, configures Telegram mention/topic
-routing, and delegates execution through the OMO shell command `+"`omo -p`"+`.`)
+routing, and delegates execution to OMO Native through the prabu-bridge
+MCP tools.`)
 }
 
 func newFlagSet(name string, streams cliStreams) *flag.FlagSet {
