@@ -1,3 +1,11 @@
+## v0.0.0-80d0031
+
+## What's Changed
+* Refactor: dead v1 path removal, constants consolidation, package-by-feature restructure by @itokun99 in https://github.com/itokun99/prabu/pull/21
+
+
+**Full Changelog**: https://github.com/itokun99/prabu/compare/v0.0.0-437fcd5...v0.0.0-80d0031
+
 ## v0.0.0-437fcd5
 
 ## What's Changed
