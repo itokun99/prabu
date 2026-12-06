@@ -1,13 +1,18 @@
-package main
+package zeroclawconfig
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/itokun99/prabu/internal/paths"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/itokun99/prabu/internal/bridge"
+	"github.com/itokun99/prabu/internal/paths"
+	"github.com/itokun99/prabu/internal/systemd"
 )
 
 const (
@@ -16,21 +21,21 @@ const (
 	channelEnablePath = "channels.telegram.prabu.enabled"
 )
 
-type setupConfig struct {
-	provider    string
-	model       string
-	botToken    string
-	providerKey string
+type Config struct {
+	Provider    string
+	Model       string
+	BotToken    string
+	ProviderKey string
 }
 
-type configPatchOperation struct {
+type patchOperation struct {
 	Operation string          `json:"op"`
 	Path      string          `json:"path"`
 	Value     json.RawMessage `json:"value"`
 }
 
-func configSeed(config setupConfig, home string) ([]byte, error) {
-	model, err := json.Marshal(config.model)
+func Seed(config Config, home string) ([]byte, error) {
+	model, err := json.Marshal(config.Model)
 	if err != nil {
 		return nil, fmt.Errorf("quote model name: %w", err)
 	}
@@ -64,27 +69,27 @@ optional = []
 
 [shell_tool]
 timeout_secs = 1800
-`, config.provider, model,
+`, config.Provider, model,
 		filepath.Join(home, ".omo"),
 		filepath.Join(home, ".zeroclaw"),
 		filepath.Join(home, ".local"),
 		filepath.Join(home, ".cargo"),
 		filepath.Join(home, paths.ZeroclawWorkspace),
-		config.provider)
+		config.Provider)
 	return []byte(content), nil
 }
 
-func configPatch(config setupConfig, home string) ([]byte, error) {
-	operations := make([]configPatchOperation, 0, 16)
-	if err := appendConfigPatch(&operations, "providers.models."+config.provider+".prabu.model", config.model); err != nil {
+func Patch(config Config, home string) ([]byte, error) {
+	operations := make([]patchOperation, 0, 16)
+	if err := appendConfigPatch(&operations, "providers.models."+config.Provider+".prabu.model", config.Model); err != nil {
 		return nil, err
 	}
-	if config.providerKey != "" {
-		if err := appendConfigPatch(&operations, "providers.models."+config.provider+".prabu.api_key", config.providerKey); err != nil {
+	if config.ProviderKey != "" {
+		if err := appendConfigPatch(&operations, "providers.models."+config.Provider+".prabu.api_key", config.ProviderKey); err != nil {
 			return nil, err
 		}
 	}
-	values := []configPatchOperation{
+	values := []patchOperation{
 		{Operation: "add", Path: "/risk_profiles/prabu/level", Value: json.RawMessage(`"supervised"`)},
 		{Operation: "add", Path: "/risk_profiles/prabu/workspace_only", Value: json.RawMessage("false")},
 		{Operation: "add", Path: "/risk_profiles/prabu/allowed_commands", Value: json.RawMessage(`["omo"]`)},
@@ -104,7 +109,7 @@ func configPatch(config setupConfig, home string) ([]byte, error) {
 		path  string
 		value string
 	}{
-		{path: "agents.prabu.model_provider", value: config.provider + ".prabu"},
+		{path: "agents.prabu.model_provider", value: config.Provider + ".prabu"},
 		{path: "agents.prabu.risk_profile", value: "prabu"},
 	}
 	for _, entry := range agentValues {
@@ -115,8 +120,8 @@ func configPatch(config setupConfig, home string) ([]byte, error) {
 	if err := appendConfigPatch(&operations, "agents.prabu.channels", []string{telegramAlias}); err != nil {
 		return nil, err
 	}
-	if config.botToken != "" {
-		if err := appendConfigPatch(&operations, secretConfigPath, config.botToken); err != nil {
+	if config.BotToken != "" {
+		if err := appendConfigPatch(&operations, secretConfigPath, config.BotToken); err != nil {
 			return nil, err
 		}
 		if err := appendConfigPatch(&operations, channelEnablePath, true); err != nil {
@@ -141,12 +146,12 @@ func homeRootsJSON(home string) string {
 	return string(encoded)
 }
 
-func appendConfigPatch[T any](operations *[]configPatchOperation, path string, value T) error {
+func appendConfigPatch[T any](operations *[]patchOperation, path string, value T) error {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("encode ZeroClaw config patch value: %w", err)
 	}
-	*operations = append(*operations, configPatchOperation{
+	*operations = append(*operations, patchOperation{
 		Operation: "add",
 		Path:      "/" + strings.ReplaceAll(path, ".", "/"),
 		Value:     encoded,
@@ -154,13 +159,13 @@ func appendConfigPatch[T any](operations *[]configPatchOperation, path string, v
 	return nil
 }
 
-func writeConfigSeed(path string, config setupConfig, home string) error {
+func WriteConfigSeed(path string, config Config, home string) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect ZeroClaw config %s: %w", path, err)
 	}
-	content, err := configSeed(config, home)
+	content, err := Seed(config, home)
 	if err != nil {
 		return err
 	}
@@ -222,4 +227,29 @@ func upsertManagedBlock(path, start, end, block string) error {
 		return fmt.Errorf("write ZeroClaw agent instructions %s: %w", path, err)
 	}
 	return nil
+}
+
+// WriteBridgeAgentInstructions replaces the managed SOUL.md block with
+// the v2 assistant-profile delegation contract.
+func WriteBridgeAgentInstructions(home string) error {
+	path := filepath.Join(home, paths.ZeroclawWorkspace, "SOUL.md")
+	start := "<!-- prabu:omo-delegation:start -->"
+	end := "<!-- prabu:omo-delegation:end -->"
+	return upsertManagedBlock(path, start, end, bridge.BridgeSOULBlock(home))
+}
+
+// RegisterBridgeConfig applies the MCP server registration patch through
+// zeroclaw config patch so the bridge tools reach the prabu agent.
+func RegisterBridgeConfig(ctx context.Context, home, prabuPath, zeroClaw string, runner systemd.Runner) error {
+	patch, err := json.Marshal(bridge.BridgeConfigPatchOperations(home, prabuPath))
+	if err != nil {
+		return fmt.Errorf("encode bridge config patch: %w", err)
+	}
+	return runner.Run(ctx, systemd.Command{
+		Operation: "register prabu bridge MCP server",
+		Program:   zeroClaw,
+		Args:      []string{"config", "patch", "-"},
+		Stdin:     bytes.NewReader(patch),
+		Quiet:     true,
+	})
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/itokun99/prabu/internal/bridge"
 	"github.com/itokun99/prabu/internal/paths"
 	"github.com/itokun99/prabu/internal/systemd"
+	"github.com/itokun99/prabu/internal/zeroclawconfig"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -93,16 +94,16 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 	}
 
 	configPath := paths.ZeroclawConfigPath(home)
-	config := setupConfig{
-		provider:    options.provider,
-		model:       options.model,
-		botToken:    token,
-		providerKey: strings.TrimSpace(os.Getenv("PRABU_PROVIDER_API_KEY")),
+	config := zeroclawconfig.Config{
+		Provider:    options.provider,
+		Model:       options.model,
+		BotToken:    token,
+		ProviderKey: strings.TrimSpace(os.Getenv("PRABU_PROVIDER_API_KEY")),
 	}
-	if err := writeConfigSeed(configPath, config, home); err != nil {
+	if err := zeroclawconfig.WriteConfigSeed(configPath, config, home); err != nil {
 		return err
 	}
-	patch, err := configPatch(config, home)
+	patch, err := zeroclawconfig.Patch(config, home)
 	if err != nil {
 		return err
 	}
@@ -116,7 +117,7 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 		return err
 	}
 
-	if err := writeBridgeAgentInstructions(home); err != nil {
+	if err := zeroclawconfig.WriteBridgeAgentInstructions(home); err != nil {
 		return err
 	}
 	if err := runner.Run(ctx, systemd.Command{
@@ -175,7 +176,7 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 	if err != nil {
 		return fmt.Errorf("resolve the prabu executable path: %w", err)
 	}
-	if err := registerBridgeConfig(ctx, home, prabuPath, zeroClaw, runner); err != nil {
+	if err := zeroclawconfig.RegisterBridgeConfig(ctx, home, prabuPath, zeroClaw, runner); err != nil {
 		return err
 	}
 

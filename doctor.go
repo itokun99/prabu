@@ -73,7 +73,7 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 	if err != nil || !strings.Contains(string(dropIn), paths.ManagedMarker) {
 		problems = append(problems, "ZeroClaw service PATH override is missing")
 	}
-	retentionUnit, retentionTimer := retentionUnitPaths(home)
+	retentionUnit, retentionTimer := paths.RetentionUnitPath(home), paths.RetentionTimerPath(home)
 	unitContent, err := os.ReadFile(retentionUnit)
 	if err != nil || !strings.Contains(string(unitContent), paths.ManagedMarker) {
 		problems = append(problems, "OMO session retention unit is missing")
