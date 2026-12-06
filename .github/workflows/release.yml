@@ -14,8 +14,8 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
@@ -25,13 +25,13 @@ jobs:
     needs: gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Version
         id: v
         run: echo "version=v0.0.0-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
@@ -45,7 +45,7 @@ jobs:
             os=${target%%/*}; arch=${target##*/}
             GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build \
               -ldflags "-s -w -X main.version=${VERSION}" \
-              -o "dist/prabu-${VERSION}-$os-$arch" .
+              -o "dist/prabu-${VERSION}-${os}-${arch}" .
           done
           ls -l dist
       - name: Tag and release
