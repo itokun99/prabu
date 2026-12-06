@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/itokun99/prabu/internal/paths"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -173,9 +174,9 @@ func TestSetup_installsV2BridgeArtifacts(t *testing.T) {
 		t.Fatalf("prabu setup failed: %v\n%s", err, output)
 	}
 
-	hostUnit := filepath.Join(cli.home, ".config", "systemd", "user", omoHostUnitName)
+	hostUnit := filepath.Join(cli.home, ".config", "systemd", "user", paths.OMOHostUnitName)
 	unitContent := readTestFile(t, hostUnit)
-	if !strings.Contains(string(unitContent), managedMarker) {
+	if !strings.Contains(string(unitContent), paths.ManagedMarker) {
 		t.Errorf("OMO host unit missing managed marker:\n%s", unitContent)
 	}
 	if !strings.Contains(string(unitContent), "host ensure") {
@@ -199,7 +200,7 @@ func TestSetup_installsV2BridgeArtifacts(t *testing.T) {
 func TestDoctor_requiresOMOHostService(t *testing.T) {
 	cli := newPrabuCLI(t)
 	cli.installLifecycleState(t)
-	if err := os.Remove(filepath.Join(cli.home, ".config", "systemd", "user", omoHostUnitName)); err != nil {
+	if err := os.Remove(filepath.Join(cli.home, ".config", "systemd", "user", paths.OMOHostUnitName)); err != nil {
 		t.Fatal(err)
 	}
 	output, err := cli.run(t, prabuInvocation{

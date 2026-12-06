@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/itokun99/prabu/internal/paths"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,6 @@ const (
 	telegramAlias     = "telegram.prabu"
 	secretConfigPath  = "channels.telegram.prabu.bot_token"
 	channelEnablePath = "channels.telegram.prabu.enabled"
-	agentWorkspace    = zeroclawWorkspace
 )
 
 type setupConfig struct {
@@ -69,7 +69,7 @@ timeout_secs = 1800
 		filepath.Join(home, ".zeroclaw"),
 		filepath.Join(home, ".local"),
 		filepath.Join(home, ".cargo"),
-		filepath.Join(home, agentWorkspace),
+		filepath.Join(home, paths.ZeroclawWorkspace),
 		config.provider)
 	return []byte(content), nil
 }
@@ -132,7 +132,7 @@ func homeRootsJSON(home string) string {
 		filepath.Join(home, ".zeroclaw"),
 		filepath.Join(home, ".local"),
 		filepath.Join(home, ".cargo"),
-		filepath.Join(home, agentWorkspace),
+		filepath.Join(home, paths.ZeroclawWorkspace),
 	}
 	encoded, err := json.Marshal(roots)
 	if err != nil {
@@ -197,15 +197,15 @@ func writeConfigSeed(path string, config setupConfig, home string) error {
 }
 
 func writeServicePathDropIn(home string, executables ...string) error {
-	directory := filepath.Dir(zeroclawServiceDropIn(home))
-	path := zeroclawServiceDropIn(home)
+	directory := filepath.Dir(paths.ZeroclawServiceDropIn(home))
+	path := paths.ZeroclawServiceDropIn(home)
 	pathEntries := []string{"%h/.local/bin", "%h/.cargo/bin", "/usr/local/bin", "/usr/bin", "/bin"}
 	seen := map[string]bool{
-		filepath.Join(home, omoBinDir):      true,
-		filepath.Join(home, zeroclawBinDir): true,
-		"/usr/local/bin":                    true,
-		"/usr/bin":                          true,
-		"/bin":                              true,
+		filepath.Join(home, paths.OMOBinDir):      true,
+		filepath.Join(home, paths.ZeroclawBinDir): true,
+		"/usr/local/bin":                          true,
+		"/usr/bin":                                true,
+		"/bin":                                    true,
 	}
 	for _, executablePath := range executables {
 		executableDirectory := filepath.Dir(executablePath)
@@ -220,7 +220,7 @@ func writeServicePathDropIn(home string, executables ...string) error {
 		pathEntries = append(pathEntries, escapedDirectory)
 	}
 	content := strings.Join([]string{
-		managedMarker,
+		paths.ManagedMarker,
 		"[Service]",
 		`Environment="PATH=` + strings.Join(pathEntries, ":") + `"`,
 		"",
@@ -228,7 +228,7 @@ func writeServicePathDropIn(home string, executables ...string) error {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return fmt.Errorf("create ZeroClaw service override directory: %w", err)
 	}
-	if existing, err := os.ReadFile(path); err == nil && !strings.Contains(string(existing), managedMarker) {
+	if existing, err := os.ReadFile(path); err == nil && !strings.Contains(string(existing), paths.ManagedMarker) {
 		return fmt.Errorf("refusing to overwrite unmanaged ZeroClaw service override %s", path)
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read ZeroClaw service override %s: %w", path, err)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/itokun99/prabu/internal/paths"
 	"strings"
 )
 
@@ -10,7 +11,7 @@ import (
 // starts or reuses the shared RPC host bound to ~/.omo/agent/rpc/rpc.sock.
 func omoHostUnitContent(omoPath string) string {
 	return strings.Join([]string{
-		managedMarker,
+		paths.ManagedMarker,
 		"[Unit]",
 		"Description=Prabu: OMO Native RPC host for delegated tasks",
 		"After=network-online.target",

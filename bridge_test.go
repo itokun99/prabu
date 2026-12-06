@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"github.com/itokun99/prabu/internal/paths"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 func TestTaskSessionPath_sanitizesAndScopesToBridgeDir(t *testing.T) {
 	home := t.TempDir()
 	path := taskSessionPath(home, "Deploy the Astro frontend to Vercel!! (with cache)")
-	if !strings.HasPrefix(path, omoBridgeSessionDir(home)) {
+	if !strings.HasPrefix(path, paths.OMOBridgeSessionDir(home)) {
 		t.Fatalf("task session must live in the bridge directory: %s", path)
 	}
 	base := filepath.Base(path)
@@ -31,7 +32,7 @@ func TestTaskSessionPath_fallsBackForEmptyTask(t *testing.T) {
 	if filepath.Base(path) == "!!!.jsonl" {
 		t.Fatal("unsanitizable task must fall back to a generated id")
 	}
-	if !strings.HasPrefix(path, omoBridgeSessionDir(home)) {
+	if !strings.HasPrefix(path, paths.OMOBridgeSessionDir(home)) {
 		t.Fatalf("fallback session must still be scoped: %s", path)
 	}
 }
@@ -237,7 +238,7 @@ func TestRunBridgeTask_fullTurnAgainstFakeHost(t *testing.T) {
 	if result.Reply != "TASK_DONE" {
 		t.Fatalf("reply = %q", result.Reply)
 	}
-	if !strings.HasPrefix(result.SessionPath, omoBridgeSessionDir(home)) {
+	if !strings.HasPrefix(result.SessionPath, paths.OMOBridgeSessionDir(home)) {
 		t.Fatalf("session path out of scope: %s", result.SessionPath)
 	}
 }

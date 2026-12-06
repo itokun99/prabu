@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/itokun99/prabu/internal/paths"
 	"io"
 	"net"
 	"os"
@@ -27,10 +28,10 @@ const (
 // directory. Overridable in tests to keep the unix socket path under the
 // OS limit.
 var omoRPCSocketPath = func(home string) string {
-	return filepath.Join(home, omoRPCSocketRelPath)
+	return filepath.Join(home, paths.OMORPCSocketRelPath)
 }
 
-// omoBridgeSessionDir holds per-task session files created by the bridge.
+// paths.OMOBridgeSessionDir holds per-task session files created by the bridge.
 
 var taskIDPattern = regexp.MustCompile(`[^a-zA-Z0-9-]+`)
 
@@ -46,7 +47,7 @@ func taskSessionPath(home, task string) string {
 	if id == "" {
 		id = fmt.Sprintf("task-%d", time.Now().UnixNano())
 	}
-	return filepath.Join(omoBridgeSessionDir(home), id+".jsonl")
+	return filepath.Join(paths.OMOBridgeSessionDir(home), id+".jsonl")
 }
 
 // rpcEnvelope is one line of the omo RPC wire protocol.

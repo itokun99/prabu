@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/itokun99/prabu/internal/paths"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -89,7 +90,7 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 		return err
 	}
 
-	configPath := zeroclawConfigPath(home)
+	configPath := paths.ZeroclawConfigPath(home)
 	config := setupConfig{
 		provider:    options.provider,
 		model:       options.model,

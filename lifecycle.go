@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/itokun99/prabu/internal/paths"
 	"os"
 	"path/filepath"
 	"strings"
@@ -126,7 +127,7 @@ func runUninstall(ctx context.Context, args []string, streams cliStreams) error 
 		if err := runner.run(ctx, commandSpec{
 			operation: "disable prabu retention timer",
 			program:   "systemctl",
-			args:      []string{"--user", timerAction, retentionTimerName},
+			args:      []string{"--user", timerAction, paths.RetentionTimerName},
 		}); err != nil {
 			return err
 		}
@@ -135,7 +136,7 @@ func runUninstall(ctx context.Context, args []string, streams cliStreams) error 
 		if err := runner.run(ctx, commandSpec{
 			operation: "disable OMO RPC host service",
 			program:   "systemctl",
-			args:      []string{"--user", hostAction, omoHostUnitName},
+			args:      []string{"--user", hostAction, paths.OMOHostUnitName},
 		}); err != nil {
 			return err
 		}
@@ -197,7 +198,7 @@ func parseLifecycleOptions(args []string, streams cliStreams, command lifecycleC
 }
 
 func removeServicePathDropIn(home string) error {
-	path := zeroclawServiceDropIn(home)
+	path := paths.ZeroclawServiceDropIn(home)
 	content, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -205,7 +206,7 @@ func removeServicePathDropIn(home string) error {
 	if err != nil {
 		return fmt.Errorf("read ZeroClaw service override: %w", err)
 	}
-	if !strings.Contains(string(content), managedMarker) {
+	if !strings.Contains(string(content), paths.ManagedMarker) {
 		return nil
 	}
 	if err := os.Remove(path); err != nil {
@@ -217,7 +218,7 @@ func removeServicePathDropIn(home string) error {
 // removeOMOHostUnit deletes the prabu-owned OMO RPC host unit. Unmanaged
 // files (no marker) are left alone.
 func removeOMOHostUnit(home string) error {
-	path := omoHostUnitPath(home)
+	path := paths.OMOHostUnitPath(home)
 	content, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -225,7 +226,7 @@ func removeOMOHostUnit(home string) error {
 	if err != nil {
 		return fmt.Errorf("read OMO host unit %s: %w", path, err)
 	}
-	if !strings.Contains(string(content), managedMarker) {
+	if !strings.Contains(string(content), paths.ManagedMarker) {
 		return nil
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

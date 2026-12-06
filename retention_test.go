@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/itokun99/prabu/internal/paths"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,7 +108,7 @@ func TestPruneStaleSessions_reportsUnremovableFiles(t *testing.T) {
 
 func TestPruneSessions_scopesToPrabuV2Directory(t *testing.T) {
 	cli := newPrabuCLI(t)
-	sessionDir := omoBridgeSessionDir(cli.home)
+	sessionDir := paths.OMOBridgeSessionDir(cli.home)
 	sibling := filepath.Join(filepath.Dir(sessionDir), "pc-main")
 	for _, path := range []string{
 		filepath.Join(sessionDir, "stale.jsonl"),
@@ -167,7 +168,7 @@ func TestSetup_installsRetentionTimer(t *testing.T) {
 
 	unit, timer := retentionUnitPaths(cli.home)
 	unitContent := readTestFile(t, unit)
-	if !strings.Contains(string(unitContent), managedMarker) {
+	if !strings.Contains(string(unitContent), paths.ManagedMarker) {
 		t.Errorf("retention unit missing managed marker:\n%s", unitContent)
 	}
 	if !strings.Contains(string(unitContent), "prune-sessions") {

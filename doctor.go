@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/itokun99/prabu/internal/paths"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +34,7 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 	if !executable(manifest.OMOPath) {
 		problems = append(problems, "OMO Native executable is missing")
 	}
-	config, err := os.ReadFile(zeroclawConfigPath(home))
+	config, err := os.ReadFile(paths.ZeroclawConfigPath(home))
 	if err != nil {
 		problems = append(problems, "ZeroClaw config is missing")
 	} else {
@@ -67,37 +68,37 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 	if err != nil || strings.TrimSpace(string(status)) != "active" {
 		problems = append(problems, "ZeroClaw systemd service is not active")
 	}
-	dropIn, err := os.ReadFile(zeroclawServiceDropIn(home))
-	if err != nil || !strings.Contains(string(dropIn), managedMarker) {
+	dropIn, err := os.ReadFile(paths.ZeroclawServiceDropIn(home))
+	if err != nil || !strings.Contains(string(dropIn), paths.ManagedMarker) {
 		problems = append(problems, "ZeroClaw service PATH override is missing")
 	}
 	retentionUnit, retentionTimer := retentionUnitPaths(home)
 	unitContent, err := os.ReadFile(retentionUnit)
-	if err != nil || !strings.Contains(string(unitContent), managedMarker) {
+	if err != nil || !strings.Contains(string(unitContent), paths.ManagedMarker) {
 		problems = append(problems, "OMO session retention unit is missing")
 	} else {
 		timerContent, timerErr := os.ReadFile(retentionTimer)
-		if timerErr != nil || !strings.Contains(string(timerContent), managedMarker) {
+		if timerErr != nil || !strings.Contains(string(timerContent), paths.ManagedMarker) {
 			problems = append(problems, "OMO session retention timer is missing")
 		}
 	}
 	timerStatus, err := runner.output(ctx, commandSpec{
 		operation: "check prabu retention timer",
 		program:   "systemctl",
-		args:      []string{"--user", "is-active", retentionTimerName},
+		args:      []string{"--user", "is-active", paths.RetentionTimerName},
 	})
 	if err != nil || strings.TrimSpace(string(timerStatus)) != "active" {
 		problems = append(problems, "OMO session retention timer is not active")
 	}
-	hostUnit := omoHostUnitPath(home)
+	hostUnit := paths.OMOHostUnitPath(home)
 	hostContent, err := os.ReadFile(hostUnit)
-	if err != nil || !strings.Contains(string(hostContent), managedMarker) {
+	if err != nil || !strings.Contains(string(hostContent), paths.ManagedMarker) {
 		problems = append(problems, "OMO RPC host service unit is missing")
 	} else {
 		hostStatus, err := runner.output(ctx, commandSpec{
 			operation: "check OMO RPC host service",
 			program:   "systemctl",
-			args:      []string{"--user", "is-active", omoHostUnitName},
+			args:      []string{"--user", "is-active", paths.OMOHostUnitName},
 		})
 		if err != nil || strings.TrimSpace(string(hostStatus)) != "active" {
 			problems = append(problems, "OMO RPC host service is not active")
@@ -106,7 +107,7 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 	if strings.Contains(string(config), "opencode_cli") {
 		problems = append(problems, "ZeroClaw config enables opencode_cli")
 	}
-	instructions, err := os.ReadFile(filepath.Join(home, agentWorkspace, "SOUL.md"))
+	instructions, err := os.ReadFile(filepath.Join(home, paths.ZeroclawWorkspace, "SOUL.md"))
 	if err != nil || len(strings.TrimSpace(string(instructions))) == 0 {
 		problems = append(problems, "ZeroClaw OMO delegation instructions are missing")
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/itokun99/prabu/internal/paths"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -23,13 +24,13 @@ const retentionMaxAge = 30 * 24 * time.Hour
 // thirty real days.
 const retentionCutoffEnv = "PRABU_RETENTION_CUTOFF"
 
-// omoBridgeSessionDir is the OMO session directory the v2 bridge writes
+// paths.OMOBridgeSessionDir is the OMO session directory the v2 bridge writes
 // per-task session files into (see writeBridgeAgentInstructions). It is
 // the ONLY directory the retention pass ever scans or deletes from.
 // retentionPaths returns every file prabu owns outside the prabu-v2
 // session directory: the systemd user unit and timer installed by setup.
 func retentionUnitPaths(home string) (unit string, timer string) {
-	return retentionUnitPath(home), retentionTimerPath(home)
+	return paths.RetentionUnitPath(home), paths.RetentionTimerPath(home)
 }
 
 // installRetentionTimer writes the retention unit/timer pair, reloads
@@ -52,7 +53,7 @@ func installRetentionTimer(ctx context.Context, home string, runner commandRunne
 		args      []string
 	}{
 		{operation: "reload user systemd configuration", args: []string{"--user", "daemon-reload"}},
-		{operation: "enable prabu retention timer", args: []string{"--user", "enable", retentionTimerName}},
+		{operation: "enable prabu retention timer", args: []string{"--user", "enable", paths.RetentionTimerName}},
 	} {
 		if err := runner.run(ctx, commandSpec{
 			operation: step.operation,
@@ -68,10 +69,10 @@ func installRetentionTimer(ctx context.Context, home string, runner commandRunne
 // installOMOHostService writes and enables the systemd user unit that
 // keeps the OMO RPC host alive for bridge delegation.
 func installOMOHostService(ctx context.Context, home, omoPath string, runner commandRunner) error {
-	path := omoHostUnitPath(home)
+	path := paths.OMOHostUnitPath(home)
 	content := omoHostUnitContent(omoPath)
 	if existing, err := os.ReadFile(path); err == nil {
-		if !strings.Contains(string(existing), managedMarker) {
+		if !strings.Contains(string(existing), paths.ManagedMarker) {
 			return fmt.Errorf("refusing to overwrite unmanaged systemd unit %s", path)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -88,7 +89,7 @@ func installOMOHostService(ctx context.Context, home, omoPath string, runner com
 		args      []string
 	}{
 		{operation: "reload user systemd configuration", args: []string{"--user", "daemon-reload"}},
-		{operation: "enable OMO RPC host service", args: []string{"--user", "enable", "--now", omoHostUnitName}},
+		{operation: "enable OMO RPC host service", args: []string{"--user", "enable", "--now", paths.OMOHostUnitName}},
 	} {
 		if err := runner.run(ctx, commandSpec{
 			operation: step.operation,
@@ -120,7 +121,7 @@ func registerBridgeConfig(ctx context.Context, home, prabuPath, zeroClaw string,
 // writeBridgeAgentInstructions replaces the managed SOUL.md block with the
 // v2 assistant-profile delegation contract.
 func writeBridgeAgentInstructions(home string) error {
-	path := filepath.Join(home, agentWorkspace, "SOUL.md")
+	path := filepath.Join(home, paths.ZeroclawWorkspace, "SOUL.md")
 	start := "<!-- prabu:omo-delegation:start -->"
 	end := "<!-- prabu:omo-delegation:end -->"
 	return upsertManagedBlock(path, start, end, bridgeSOULBlock(home))
@@ -207,7 +208,7 @@ func runPrune(ctx context.Context, args []string, streams cliStreams) error {
 		}
 		now = parsed
 	}
-	sessionDir := omoBridgeSessionDir(home)
+	sessionDir := paths.OMOBridgeSessionDir(home)
 	pruned, err := pruneStaleSessions(sessionDir, now)
 	for _, path := range pruned {
 		fmt.Fprintf(streams.out, "pruned %s\n", path)
@@ -227,7 +228,7 @@ func runPrune(ctx context.Context, args []string, streams cliStreams) error {
 func writeRetentionTimer(home, prabuPath string) error {
 	unit, timer := retentionUnitPaths(home)
 	unitContent := strings.Join([]string{
-		managedMarker,
+		paths.ManagedMarker,
 		"[Unit]",
 		"Description=Prabu: prune stale delegated OMO Telegram sessions",
 		"",
@@ -237,7 +238,7 @@ func writeRetentionTimer(home, prabuPath string) error {
 		"",
 	}, "\n")
 	timerContent := strings.Join([]string{
-		managedMarker,
+		paths.ManagedMarker,
 		"[Unit]",
 		"Description=Prabu: daily retention timer for delegated OMO sessions",
 		"",
@@ -252,7 +253,7 @@ func writeRetentionTimer(home, prabuPath string) error {
 	}, "\n")
 	for path, content := range map[string]string{unit: unitContent, timer: timerContent} {
 		if existing, err := os.ReadFile(path); err == nil {
-			if !strings.Contains(string(existing), managedMarker) {
+			if !strings.Contains(string(existing), paths.ManagedMarker) {
 				return fmt.Errorf("refusing to overwrite unmanaged systemd unit %s", path)
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -280,7 +281,7 @@ func removeRetentionTimer(home string) error {
 		if err != nil {
 			return fmt.Errorf("read retention unit %s: %w", path, err)
 		}
-		if !strings.Contains(string(content), managedMarker) {
+		if !strings.Contains(string(content), paths.ManagedMarker) {
 			continue
 		}
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
