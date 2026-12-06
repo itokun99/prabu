@@ -1,3 +1,11 @@
+## v0.0.0-437fcd5
+
+## What's Changed
+* fix(config): explicit context_window, empty auto_approve, bridge executionBlocked signal by @itokun99 in https://github.com/itokun99/prabu/pull/20
+
+
+**Full Changelog**: https://github.com/itokun99/prabu/compare/v0.0.0-359a21c...v0.0.0-437fcd5
+
 ## v0.0.0-359a21c
 
 ## What's Changed
