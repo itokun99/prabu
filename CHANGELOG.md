@@ -1,3 +1,11 @@
+## v0.0.0-359a21c
+
+## What's Changed
+* ci: GitHub Actions release workflow by @itokun99 in https://github.com/itokun99/prabu/pull/16
+
+
+**Full Changelog**: https://github.com/itokun99/prabu/compare/v1.3.0...v0.0.0-359a21c
+
 # Changelog
 
 All notable changes to Prabu are documented here.
