@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- GitHub Actions release automation for validated darwin and linux amd64/arm64 binaries.
 - Prabu CLI setup, doctor, update, and uninstall commands for the ZeroClaw + OMO Native homelab stack.
 - Native ZeroClaw Telegram configuration for direct messages, group mentions, and forum-topic replies.
 - OMO Native execution through ZeroClaw's shell tool; the active runtime no longer starts the OpenCode bridge.
