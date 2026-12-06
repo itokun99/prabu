@@ -138,13 +138,13 @@ func (cli prabuCLI) installLifecycleState(t *testing.T) lifecycleFixture {
 		soulPath:           filepath.Join(cli.home, ".zeroclaw", "agents", "prabu", "workspace", "SOUL.md"),
 		zeroPath:           filepath.Join(cli.home, ".cargo", "bin", "zeroclaw"),
 		omoPath:            filepath.Join(cli.home, ".local", "bin", "omo"),
-		unitPath:           filepath.Join(cli.home, ".config", "systemd", "user", "zeroclaw.service"),
-		dropInPath:         filepath.Join(cli.home, ".config", "systemd", "user", "zeroclaw.service.d", "10-prabu-omo.conf"),
+		unitPath:           filepath.Join(paths.SystemdUserDir(cli.home), "zeroclaw.service"),
+		dropInPath:         paths.ZeroclawServiceDropIn(cli.home),
 		manifestPath:       filepath.Join(cli.home, ".config", "prabu", "install.json"),
 		secretPath:         filepath.Join(cli.home, ".zeroclaw", "secrets", "telegram.enc"),
-		retentionUnitPath:  filepath.Join(cli.home, ".config", "systemd", "user", "prabu-retention.service"),
-		retentionTimerPath: filepath.Join(cli.home, ".config", "systemd", "user", "prabu-retention.timer"),
-		omoHostUnitPath:    filepath.Join(cli.home, ".config", "systemd", "user", paths.OMOHostUnitName),
+		retentionUnitPath:  paths.RetentionUnitPath(cli.home),
+		retentionTimerPath: paths.RetentionTimerPath(cli.home),
+		omoHostUnitPath:    paths.OMOHostUnitPath(cli.home),
 	}
 	for _, directory := range []string{
 		filepath.Dir(fx.configPath),

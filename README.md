@@ -99,7 +99,7 @@ The agent's `SOUL.md` instructs ZeroClaw to delegate execution tasks through OMO
 
 `update` uses ZeroClaw's updater, refreshes OMO Native using its official installer or package update command, then restarts the managed ZeroClaw service. `uninstall --yes` removes the Prabu-managed service and only binaries Prabu installed. It preserves `~/.zeroclaw`, `~/.omo`, credentials, agent workspaces, and memory.
 
-`prune-sessions` removes delegated OMO Telegram session artifacts under `~/.omo/agent/sessions/prabu-telegram` that have not been modified for 30 days. `setup` installs the `prabu-retention` systemd user unit and timer that runs this command daily; `doctor` verifies the timer is active, and `uninstall` disables and removes it. Session files outside `prabu-telegram` are never touched.
+`prune-sessions` removes delegated OMO session artifacts under `~/.omo/agent/sessions/prabu-v2` (the directory the v2 bridge writes) that have not been modified for 30 days. `setup` installs the `prabu-retention` systemd user unit and timer that runs this command daily; `doctor` verifies the timer is active, and `uninstall` disables and removes it. Session files outside `prabu-v2` are never touched; the legacy `prabu-telegram` directory from the v1 delegation is left untouched and can be removed manually.
 
 `prabu bridge [--home <path>]` runs the v2 MCP stdio server (normally spawned by ZeroClaw, not by hand). It connects to the OMO RPC host socket and exposes `omo_task`, `omo_status`, and `omo_answer`. Use it directly only for diagnostics: send MCP `initialize` / `tools/list` / `tools/call` JSON-RPC lines on stdin. `omo_task` results carry `executionBlocked: true` when OMO executed nothing because the brief itself closed off its execution channel (forbidding `eval`/`codemode`, or naming an unavailable transport like omo-relay) — fix the brief instead of blaming the bridge.
 
@@ -110,10 +110,18 @@ main.go          CLI entry point
 cli.go           command dispatch and flags
 setup.go         ZeroClaw/OMO setup orchestration
 setup_input.go   setup flags, validation, and confirmation
-setup_config.go  ZeroClaw config patch, SOUL.md, and systemd PATH override
-bridge.go         MCP stdio server + OMO RPC client (omo_task/omo_status/omo_answer)
-bridge_config.go  OMO host unit, MCP registration patch, v2 SOUL block
-retention.go     session retention, systemd timer, bridge setup helpers
+cli.go            command dispatch and shared flag parsing
+setup.go          setup orchestration (install, config, services)
+install.go        installer download/ensure logic
+manifest.go       ~/.config/prabu/install.json state
+doctor.go         readiness checks
+lifecycle.go      update/uninstall orchestration
+retention.go      prune-sessions command dispatch
+internal/paths          single source of path and unit-name constants
+internal/bridge         MCP stdio server + OMO RPC client (omo_task/omo_status/omo_answer)
+internal/zeroclawconfig TOML seed, JSON patch ops, SOUL.md block writer
+internal/systemd        systemd unit/timer/drop-in writers + subprocess runner
+internal/retention      session pruning logic
 install.go       official installer and subprocess handling
 manifest.go      managed install state
 doctor.go        runtime readiness checks
