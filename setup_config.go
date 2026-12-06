@@ -39,12 +39,13 @@ func configSeed(config setupConfig, home string) ([]byte, error) {
 
 [providers.models.%s.prabu]
 model = %s
+context_window = 1000000
 
 [risk_profiles.prabu]
 level = "supervised"
 workspace_only = false
 allowed_commands = ["omo"]
-auto_approve = ["shell"]
+auto_approve = []
 always_ask = []
 allowed_roots = [%q, %q, %q, %q, %q]
 forbidden_paths = ["/etc", "/root", "/usr", "/bin", "/sbin", "/lib", "/opt", "/boot", "/dev", "/proc", "/sys", "/var", "/tmp", "~/.ssh", "~/.gnupg", "~/.aws", "~/.config"]
@@ -88,7 +89,7 @@ func configPatch(config setupConfig, home string) ([]byte, error) {
 		{Operation: "add", Path: "/risk_profiles/prabu/level", Value: json.RawMessage(`"supervised"`)},
 		{Operation: "add", Path: "/risk_profiles/prabu/workspace_only", Value: json.RawMessage("false")},
 		{Operation: "add", Path: "/risk_profiles/prabu/allowed_commands", Value: json.RawMessage(`["omo"]`)},
-		{Operation: "add", Path: "/risk_profiles/prabu/auto_approve", Value: json.RawMessage(`["shell"]`)},
+		{Operation: "add", Path: "/risk_profiles/prabu/auto_approve", Value: json.RawMessage("[]")},
 		{Operation: "add", Path: "/risk_profiles/prabu/always_ask", Value: json.RawMessage("[]")},
 		{Operation: "add", Path: "/risk_profiles/prabu/allowed_roots", Value: json.RawMessage(homeRootsJSON(home))},
 		{Operation: "add", Path: "/risk_profiles/prabu/forbidden_paths", Value: json.RawMessage(`["/etc", "/root", "/usr", "/bin", "/sbin", "/lib", "/opt", "/boot", "/dev", "/proc", "/sys", "/var", "/tmp", "~/.ssh", "~/.gnupg", "~/.aws", "~/.config"]`)},
@@ -97,6 +98,7 @@ func configPatch(config setupConfig, home string) ([]byte, error) {
 		{Operation: "add", Path: "/tools/optional", Value: json.RawMessage("[]")},
 		{Operation: "add", Path: "/shell_tool/timeout_secs", Value: json.RawMessage("1800")},
 		{Operation: "add", Path: "/providers/models/custom/prabu/timeout_secs", Value: json.RawMessage("600")},
+		{Operation: "add", Path: "/providers/models/custom/prabu/context_window", Value: json.RawMessage("1000000")},
 	}
 	operations = append(operations, values...)
 	agentValues := []struct {

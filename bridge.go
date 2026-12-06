@@ -180,10 +180,11 @@ func (c *omoConn) awaitResponse(requestID int, events *[]rpcEvent) (*rpcEnvelope
 
 // bridgeTaskResult is what omo_task reports back to the MCP caller.
 type bridgeTaskResult struct {
-	SessionID   string            `json:"sessionId"`
-	SessionPath string            `json:"sessionPath"`
-	Reply       string            `json:"reply"`
-	Questions   []pendingQuestion `json:"pendingQuestions,omitempty"`
+	SessionID        string            `json:"sessionId"`
+	SessionPath      string            `json:"sessionPath"`
+	Reply            string            `json:"reply"`
+	Questions        []pendingQuestion `json:"pendingQuestions,omitempty"`
+	ExecutionBlocked bool              `json:"executionBlocked,omitempty"`
 }
 
 type pendingQuestion struct {
@@ -273,7 +274,34 @@ func runBridgeTask(ctx context.Context, home, task string) (bridgeTaskResult, er
 		}
 	}
 	result.Questions = questions
+	result.ExecutionBlocked = replyIndicatesBlockedExecution(result.Reply)
 	return result, nil
+}
+
+// replyIndicatesBlockedExecution matches the refusal phrasings omo uses when
+// it executes nothing because the brief itself closed off its execution
+// channel (forbidding eval/codemode, or naming an unavailable transport).
+// Distinguishing this from a bridge/RPC failure keeps the assistant from
+// misreporting a brief-authoring defect as infrastructure breakage.
+var blockedExecutionMarkers = []string{
+	"No command was run",
+	"I can't run the command",
+	"I can’t run the command",
+	"no transport",
+	"No tool was called",
+	"no command was executed",
+}
+
+func replyIndicatesBlockedExecution(reply string) bool {
+	if reply == "" {
+		return false
+	}
+	for _, marker := range blockedExecutionMarkers {
+		if strings.Contains(reply, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // drainTurnEvents reads the async event stream after the prompt response
