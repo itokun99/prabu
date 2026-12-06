@@ -113,7 +113,7 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 		return err
 	}
 
-	if err := writeAgentInstructions(home); err != nil {
+	if err := writeBridgeAgentInstructions(home); err != nil {
 		return err
 	}
 	if err := runner.run(ctx, commandSpec{
@@ -173,9 +173,6 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 		return fmt.Errorf("resolve the prabu executable path: %w", err)
 	}
 	if err := registerBridgeConfig(ctx, home, prabuPath, zeroClaw, runner); err != nil {
-		return err
-	}
-	if err := writeBridgeAgentInstructions(home); err != nil {
 		return err
 	}
 

@@ -23,14 +23,14 @@ const retentionMaxAge = 30 * 24 * time.Hour
 // thirty real days.
 const retentionCutoffEnv = "PRABU_RETENTION_CUTOFF"
 
-// omoTelegramSessionDir is the OMO session directory prabu's ZeroClaw agent
-// delegates into (see writeAgentInstructions). It is the ONLY directory the
-// retention pass ever scans or deletes from.
-func omoTelegramSessionDir(home string) string {
-	return filepath.Join(home, ".omo", "agent", "sessions", "prabu-telegram")
+// omoBridgeSessionDir is the OMO session directory the v2 bridge writes
+// per-task session files into (see writeBridgeAgentInstructions). It is
+// the ONLY directory the retention pass ever scans or deletes from.
+func omoBridgeSessionDir2(home string) string {
+	return filepath.Join(home, ".omo", "agent", "sessions", "prabu-v2")
 }
 
-// retentionPaths returns every file prabu owns outside the prabu-telegram
+// retentionPaths returns every file prabu owns outside the prabu-v2
 // session directory: the systemd user unit and timer installed by setup.
 func retentionUnitPaths(home string) (unit string, timer string) {
 	directory := filepath.Join(home, ".config", "systemd", "user")
@@ -213,7 +213,7 @@ func runPrune(ctx context.Context, args []string, streams cliStreams) error {
 		}
 		now = parsed
 	}
-	sessionDir := omoTelegramSessionDir(home)
+	sessionDir := omoBridgeSessionDir2(home)
 	pruned, err := pruneStaleSessions(sessionDir, now)
 	for _, path := range pruned {
 		fmt.Fprintf(streams.out, "pruned %s\n", path)

@@ -85,7 +85,7 @@ func TestPruneStaleSessions_reportsUnremovableFiles(t *testing.T) {
 		t.Skip("permission-based pruning failure is not observable as root")
 	}
 	parent := t.TempDir()
-	dir := filepath.Join(parent, "prabu-telegram")
+	dir := filepath.Join(parent, "prabu-v2")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -105,9 +105,9 @@ func TestPruneStaleSessions_reportsUnremovableFiles(t *testing.T) {
 	}
 }
 
-func TestPruneSessions_scopesToPrabuTelegramDirectory(t *testing.T) {
+func TestPruneSessions_scopesToPrabuV2Directory(t *testing.T) {
 	cli := newPrabuCLI(t)
-	sessionDir := omoTelegramSessionDir(cli.home)
+	sessionDir := omoBridgeSessionDir2(cli.home)
 	sibling := filepath.Join(filepath.Dir(sessionDir), "pc-main")
 	for _, path := range []string{
 		filepath.Join(sessionDir, "stale.jsonl"),
@@ -129,10 +129,10 @@ func TestPruneSessions_scopesToPrabuTelegramDirectory(t *testing.T) {
 		t.Fatalf("prune output must name the pruned file:\n%s", output)
 	}
 	if _, err := os.Stat(filepath.Join(sessionDir, "stale.jsonl")); !os.IsNotExist(err) {
-		t.Error("stale session in prabu-telegram survived the prune")
+		t.Error("stale session in prabu-v2 survived the prune")
 	}
 	if _, err := os.Stat(filepath.Join(sibling, "stale.jsonl")); err != nil {
-		t.Errorf("session outside prabu-telegram must be untouched: %v", err)
+		t.Errorf("session outside prabu-v2 must be untouched: %v", err)
 	}
 }
 
