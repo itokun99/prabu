@@ -9,7 +9,7 @@ on:
       - '.gitignore'
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: release-main
   cancel-in-progress: false
@@ -27,18 +27,46 @@ jobs:
   release:
     needs: gate
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Version
         id: v
-        run: echo "version=v0.0.0-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          base="v0.0.0-$(git rev-parse --short HEAD)"
+          version="$base"
+          publish=true
+
+          tag_commit=$(git rev-parse -q --verify "refs/tags/$base^{commit}" || true)
+          if [ -n "$tag_commit" ] && [ "$tag_commit" = "$(git rev-parse HEAD)" ] \
+            && gh release view "$base" >/dev/null 2>&1; then
+            echo "$base already released, skipping"
+            publish=false
+          elif [ -n "$tag_commit" ] || gh release view "$base" >/dev/null 2>&1; then
+            version="${base}-r${GITHUB_RUN_NUMBER}"
+            tag_commit=$(git rev-parse -q --verify "refs/tags/$version^{commit}" || true)
+            if [ -n "$tag_commit" ] && [ "$tag_commit" = "$(git rev-parse HEAD)" ] \
+              && gh release view "$version" >/dev/null 2>&1; then
+              echo "$version already released, skipping"
+              publish=false
+            fi
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
+        if: steps.v.outputs.publish == 'true'
         with:
           go-version-file: go.mod
           cache: true
       - name: Build
+        if: steps.v.outputs.publish == 'true'
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
@@ -52,14 +80,19 @@ jobs:
           done
           ls -l dist
       - name: Tag and release
+        if: steps.v.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           set -euo pipefail
-          if ! git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+          tag_commit=$(git rev-parse -q --verify "refs/tags/$VERSION^{commit}" || true)
+          if [ -z "$tag_commit" ]; then
             git tag "$VERSION"
             git push origin "$VERSION"
+          elif [ "$tag_commit" != "$(git rev-parse HEAD)" ]; then
+            echo "Tag $VERSION points at $tag_commit, expected $(git rev-parse HEAD)"
+            exit 1
           fi
           if gh release view "$VERSION" >/dev/null 2>&1; then
             gh release upload "$VERSION" dist/* --clobber
@@ -67,6 +100,7 @@ jobs:
             gh release create "$VERSION" dist/* --generate-notes --title "$VERSION"
           fi
       - name: Sync CHANGELOG
+        if: steps.v.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.v.outputs.version }}
@@ -92,9 +126,11 @@ jobs:
             if git pull --rebase origin main && git push origin main; then
               exit 0
             fi
+            git rebase --abort || true
             if [ "$attempt" -eq 3 ]; then
               echo "CHANGELOG.md push failed after 3 attempts"
               exit 1
             fi
             echo "CHANGELOG.md push failed on attempt $attempt; retrying"
+            sleep 2
           done
