@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/itokun99/prabu/internal/bridge"
 	"github.com/itokun99/prabu/internal/paths"
+	"github.com/itokun99/prabu/internal/systemd"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -34,88 +35,19 @@ func retentionUnitPaths(home string) (unit string, timer string) {
 	return paths.RetentionUnitPath(home), paths.RetentionTimerPath(home)
 }
 
-// installRetentionTimer writes the retention unit/timer pair, reloads
-// systemd, and enables the timer. The unit's ExecStart needs this prabu
-// binary's own absolute path (prabu is not on the service's PATH).
-func installRetentionTimer(ctx context.Context, home string, runner commandRunner) error {
-	prabuPath, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("locate the prabu executable: %w", err)
-	}
-	prabuPath, err = filepath.EvalSymlinks(prabuPath)
-	if err != nil {
-		return fmt.Errorf("resolve the prabu executable path: %w", err)
-	}
-	if err := writeRetentionTimer(home, prabuPath); err != nil {
-		return err
-	}
-	for _, step := range []struct {
-		operation string
-		args      []string
-	}{
-		{operation: "reload user systemd configuration", args: []string{"--user", "daemon-reload"}},
-		{operation: "enable prabu retention timer", args: []string{"--user", "enable", paths.RetentionTimerName}},
-	} {
-		if err := runner.run(ctx, commandSpec{
-			operation: step.operation,
-			program:   "systemctl",
-			args:      step.args,
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// installOMOHostService writes and enables the systemd user unit that
-// keeps the OMO RPC host alive for bridge delegation.
-func installOMOHostService(ctx context.Context, home, omoPath string, runner commandRunner) error {
-	path := paths.OMOHostUnitPath(home)
-	content := bridge.OmoHostUnitContent(omoPath)
-	if existing, err := os.ReadFile(path); err == nil {
-		if !strings.Contains(string(existing), paths.ManagedMarker) {
-			return fmt.Errorf("refusing to overwrite unmanaged systemd unit %s", path)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read systemd unit %s: %w", path, err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create systemd user directory: %w", err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		return fmt.Errorf("write systemd unit %s: %w", path, err)
-	}
-	for _, step := range []struct {
-		operation string
-		args      []string
-	}{
-		{operation: "reload user systemd configuration", args: []string{"--user", "daemon-reload"}},
-		{operation: "enable OMO RPC host service", args: []string{"--user", "enable", "--now", paths.OMOHostUnitName}},
-	} {
-		if err := runner.run(ctx, commandSpec{
-			operation: step.operation,
-			program:   "systemctl",
-			args:      step.args,
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // registerBridgeConfig applies the MCP server registration patch through
 // zeroclaw config patch so the bridge tools reach the prabu agent.
-func registerBridgeConfig(ctx context.Context, home, prabuPath, zeroClaw string, runner commandRunner) error {
+func registerBridgeConfig(ctx context.Context, home, prabuPath, zeroClaw string, runner systemd.Runner) error {
 	patch, err := json.Marshal(bridge.BridgeConfigPatchOperations(home, prabuPath))
 	if err != nil {
 		return fmt.Errorf("encode bridge config patch: %w", err)
 	}
-	return runner.run(ctx, commandSpec{
-		operation: "register prabu bridge MCP server",
-		program:   zeroClaw,
-		args:      []string{"config", "patch", "-"},
-		stdin:     bytes.NewReader(patch),
-		quiet:     true,
+	return runner.Run(ctx, systemd.Command{
+		Operation: "register prabu bridge MCP server",
+		Program:   zeroClaw,
+		Args:      []string{"config", "patch", "-"},
+		Stdin:     bytes.NewReader(patch),
+		Quiet:     true,
 	})
 }
 
@@ -219,75 +151,6 @@ func runPrune(ctx context.Context, args []string, streams cliStreams) error {
 	}
 	if len(pruned) == 0 {
 		fmt.Fprintf(streams.out, "No OMO sessions older than %s in %s.\n", retentionMaxAge, sessionDir)
-	}
-	return nil
-}
-
-// writeRetentionTimer installs the systemd user unit and timer that run
-// the retention pass daily. The unit invokes prabu by absolute path
-// resolved at setup time.
-func writeRetentionTimer(home, prabuPath string) error {
-	unit, timer := retentionUnitPaths(home)
-	unitContent := strings.Join([]string{
-		paths.ManagedMarker,
-		"[Unit]",
-		"Description=Prabu: prune stale delegated OMO Telegram sessions",
-		"",
-		"[Service]",
-		"Type=oneshot",
-		"ExecStart=" + prabuPath + " prune-sessions",
-		"",
-	}, "\n")
-	timerContent := strings.Join([]string{
-		paths.ManagedMarker,
-		"[Unit]",
-		"Description=Prabu: daily retention timer for delegated OMO sessions",
-		"",
-		"[Timer]",
-		"OnCalendar=daily",
-		"Persistent=true",
-		"Unit=prabu-retention.service",
-		"",
-		"[Install]",
-		"WantedBy=timers.target",
-		"",
-	}, "\n")
-	for path, content := range map[string]string{unit: unitContent, timer: timerContent} {
-		if existing, err := os.ReadFile(path); err == nil {
-			if !strings.Contains(string(existing), paths.ManagedMarker) {
-				return fmt.Errorf("refusing to overwrite unmanaged systemd unit %s", path)
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("read systemd unit %s: %w", path, err)
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return fmt.Errorf("create systemd user directory: %w", err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			return fmt.Errorf("write systemd unit %s: %w", path, err)
-		}
-	}
-	return nil
-}
-
-// removeRetentionTimer deletes the prabu-owned retention unit and timer
-// during uninstall. Unmanaged files (no marker) are left alone.
-func removeRetentionTimer(home string) error {
-	unit, timer := retentionUnitPaths(home)
-	for _, path := range []string{unit, timer} {
-		content, err := os.ReadFile(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("read retention unit %s: %w", path, err)
-		}
-		if !strings.Contains(string(content), paths.ManagedMarker) {
-			continue
-		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove retention unit %s: %w", path, err)
-		}
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/itokun99/prabu/internal/systemd"
 	"io"
 	"os"
 	"path/filepath"
@@ -94,4 +95,8 @@ func resolveHome(path string) (string, error) {
 		return "", fmt.Errorf("resolve home %q: %w", path, err)
 	}
 	return filepath.Clean(absolute), nil
+}
+
+func newCommandRunner(home string, streams cliStreams) systemd.Runner {
+	return systemd.NewRunner(home, streams.in, streams.out, streams.err)
 }

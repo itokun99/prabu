@@ -196,49 +196,6 @@ func writeConfigSeed(path string, config setupConfig, home string) error {
 	return nil
 }
 
-func writeServicePathDropIn(home string, executables ...string) error {
-	directory := filepath.Dir(paths.ZeroclawServiceDropIn(home))
-	path := paths.ZeroclawServiceDropIn(home)
-	pathEntries := []string{"%h/.local/bin", "%h/.cargo/bin", "/usr/local/bin", "/usr/bin", "/bin"}
-	seen := map[string]bool{
-		filepath.Join(home, paths.OMOBinDir):      true,
-		filepath.Join(home, paths.ZeroclawBinDir): true,
-		"/usr/local/bin":                          true,
-		"/usr/bin":                                true,
-		"/bin":                                    true,
-	}
-	for _, executablePath := range executables {
-		executableDirectory := filepath.Dir(executablePath)
-		if seen[executableDirectory] {
-			continue
-		}
-		if strings.ContainsAny(executableDirectory, ":\r\n") {
-			return fmt.Errorf("cannot add executable directory %q to the systemd PATH", executableDirectory)
-		}
-		seen[executableDirectory] = true
-		escapedDirectory := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`).Replace(executableDirectory)
-		pathEntries = append(pathEntries, escapedDirectory)
-	}
-	content := strings.Join([]string{
-		paths.ManagedMarker,
-		"[Service]",
-		`Environment="PATH=` + strings.Join(pathEntries, ":") + `"`,
-		"",
-	}, "\n")
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return fmt.Errorf("create ZeroClaw service override directory: %w", err)
-	}
-	if existing, err := os.ReadFile(path); err == nil && !strings.Contains(string(existing), paths.ManagedMarker) {
-		return fmt.Errorf("refusing to overwrite unmanaged ZeroClaw service override %s", path)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read ZeroClaw service override %s: %w", path, err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		return fmt.Errorf("write ZeroClaw service override %s: %w", path, err)
-	}
-	return nil
-}
-
 func upsertManagedBlock(path, start, end, block string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create ZeroClaw agent workspace: %w", err)
