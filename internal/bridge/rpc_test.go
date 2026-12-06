@@ -1,4 +1,4 @@
-package main
+package bridge
 
 import (
 	"bufio"
@@ -13,7 +13,7 @@ import (
 
 func TestTaskSessionPath_sanitizesAndScopesToBridgeDir(t *testing.T) {
 	home := t.TempDir()
-	path := taskSessionPath(home, "Deploy the Astro frontend to Vercel!! (with cache)")
+	path := TaskSessionPath(home, "Deploy the Astro frontend to Vercel!! (with cache)")
 	if !strings.HasPrefix(path, paths.OMOBridgeSessionDir(home)) {
 		t.Fatalf("task session must live in the bridge directory: %s", path)
 	}
@@ -28,7 +28,7 @@ func TestTaskSessionPath_sanitizesAndScopesToBridgeDir(t *testing.T) {
 
 func TestTaskSessionPath_fallsBackForEmptyTask(t *testing.T) {
 	home := t.TempDir()
-	path := taskSessionPath(home, "!!!")
+	path := TaskSessionPath(home, "!!!")
 	if filepath.Base(path) == "!!!.jsonl" {
 		t.Fatal("unsanitizable task must fall back to a generated id")
 	}
@@ -39,11 +39,11 @@ func TestTaskSessionPath_fallsBackForEmptyTask(t *testing.T) {
 
 func TestAssistantText_extractsTextParts(t *testing.T) {
 	content := json.RawMessage(`[{"type":"text","text":"one"},{"type":"toolCall","id":"x"},{"type":"text","text":"two"}]`)
-	if got := assistantText(content); got != "one\ntwo" {
-		t.Fatalf("assistantText = %q", got)
+	if got := AssistantText(content); got != "one\ntwo" {
+		t.Fatalf("AssistantText = %q", got)
 	}
-	if got := assistantText(nil); got != "" {
-		t.Fatalf("assistantText(nil) = %q", got)
+	if got := AssistantText(nil); got != "" {
+		t.Fatalf("AssistantText(nil) = %q", got)
 	}
 }
 
@@ -59,9 +59,8 @@ func TestBridgeMCP_initializeToolsListAndUnknownMethod(t *testing.T) {
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"omo_status","arguments":{}}}`,
 	}, "\n") + "\n"
 	var output strings.Builder
-	streams := cliStreams{in: strings.NewReader(input), out: &output, err: os.Stderr}
-	if err := serveMCP(t.Context(), streams, home); err != nil {
-		t.Fatalf("serveMCP: %v", err)
+	if err := ServeMCP(t.Context(), strings.NewReader(input), &output, home); err != nil {
+		t.Fatalf("ServeMCP: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
 	responses := map[string]map[string]any{}
@@ -117,7 +116,7 @@ func TestBridgeMCP_initializeToolsListAndUnknownMethod(t *testing.T) {
 
 func TestRunBridgeTask_reportsHostUnreachable(t *testing.T) {
 	home := t.TempDir()
-	_, err := runBridgeTask(t.Context(), home, "probe")
+	_, err := RunBridgeTask(t.Context(), home, "probe")
 	if err == nil || !strings.Contains(err.Error(), "connect to OMO RPC host socket") {
 		t.Fatalf("expected dial error, got: %v", err)
 	}
@@ -132,15 +131,15 @@ type fakeOmoHost struct {
 
 func startFakeOmoHost(t *testing.T, home string) *fakeOmoHost {
 	t.Helper()
-	realResolver := omoRPCSocketPath
+	realResolver := OmoRPCSocketPath
 	socketDir, err := os.MkdirTemp("", "prabu-rpc-*")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(socketDir) })
-	omoRPCSocketPath = func(string) string { return filepath.Join(socketDir, "rpc.sock") }
-	t.Cleanup(func() { omoRPCSocketPath = realResolver })
-	path := omoRPCSocketPath(home)
+	OmoRPCSocketPath = func(string) string { return filepath.Join(socketDir, "rpc.sock") }
+	t.Cleanup(func() { OmoRPCSocketPath = realResolver })
+	path := OmoRPCSocketPath(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +206,7 @@ func TestReplyIndicatesBlockedExecution_marksRefusalPhrasings(t *testing.T) {
 		"no command was executed, output omitted",
 	}
 	for _, reply := range blocked {
-		if !replyIndicatesBlockedExecution(reply) {
+		if !ReplyIndicatesBlockedExecution(reply) {
 			t.Errorf("reply should be marked executionBlocked: %q", reply)
 		}
 	}
@@ -218,7 +217,7 @@ func TestReplyIndicatesBlockedExecution_marksRefusalPhrasings(t *testing.T) {
 		"I ran the command; exit code 0.",
 	}
 	for _, reply := range ok {
-		if replyIndicatesBlockedExecution(reply) {
+		if ReplyIndicatesBlockedExecution(reply) {
 			t.Errorf("reply should not be marked executionBlocked: %q", reply)
 		}
 	}
@@ -228,9 +227,9 @@ func TestRunBridgeTask_fullTurnAgainstFakeHost(t *testing.T) {
 	home := t.TempDir()
 	startFakeOmoHost(t, home)
 
-	result, err := runBridgeTask(t.Context(), home, "Run the tests")
+	result, err := RunBridgeTask(t.Context(), home, "Run the tests")
 	if err != nil {
-		t.Fatalf("runBridgeTask: %v", err)
+		t.Fatalf("RunBridgeTask: %v", err)
 	}
 	if result.SessionID != "fake-1" {
 		t.Fatalf("session id = %q", result.SessionID)
@@ -247,9 +246,9 @@ func TestRunBridgeAnswer_roundTripAgainstFakeHost(t *testing.T) {
 	home := t.TempDir()
 	host := startFakeOmoHost(t, home)
 
-	_, err := runBridgeAnswer(t.Context(), home, "q-1", "yes, proceed")
+	_, err := RunBridgeAnswer(t.Context(), home, "q-1", "yes, proceed")
 	if err != nil {
-		t.Fatalf("runBridgeAnswer: %v", err)
+		t.Fatalf("RunBridgeAnswer: %v", err)
 	}
 	var saw bool
 	for _, env := range host.received {

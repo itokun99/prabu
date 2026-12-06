@@ -1,4 +1,4 @@
-package main
+package bridge
 
 import (
 	"encoding/json"
@@ -6,10 +6,16 @@ import (
 	"strings"
 )
 
-// omoHostUnitContent builds the systemd user unit that keeps the OMO RPC
+type PatchOperation struct {
+	Operation string          `json:"op"`
+	Path      string          `json:"path"`
+	Value     json.RawMessage `json:"value"`
+}
+
+// OmoHostUnitContent builds the systemd user unit that keeps the OMO RPC
 // host alive. The host daemon is launched via `omo host ensure`, which
 // starts or reuses the shared RPC host bound to ~/.omo/agent/rpc/rpc.sock.
-func omoHostUnitContent(omoPath string) string {
+func OmoHostUnitContent(omoPath string) string {
 	return strings.Join([]string{
 		paths.ManagedMarker,
 		"[Unit]",
@@ -27,17 +33,17 @@ func omoHostUnitContent(omoPath string) string {
 	}, "\n")
 }
 
-// bridgeConfigPatchOperations returns ZeroClaw config patch operations that
+// BridgeConfigPatchOperations returns ZeroClaw config patch operations that
 // register the prabu bridge as an MCP stdio server and grant it to the prabu
 // agent through an mcp_bundles bundle.
-func bridgeConfigPatchOperations(home, prabuPath string) []configPatchOperation {
+func BridgeConfigPatchOperations(home, prabuPath string) []PatchOperation {
 	server := map[string]any{
 		"name":      "prabu-bridge",
 		"transport": "stdio",
 		"command":   prabuPath,
 		"args":      []string{"bridge", "--home", home},
 	}
-	return []configPatchOperation{
+	return []PatchOperation{
 		{Operation: "add", Path: "/mcp/servers/-", Value: mustJSON(server)},
 		{Operation: "add", Path: "/mcp_bundles/prabu/servers", Value: mustJSON([]string{"prabu-bridge"})},
 		{Operation: "add", Path: "/agents/prabu/mcp_bundles", Value: mustJSON([]string{"prabu"})},
@@ -52,10 +58,10 @@ func mustJSON(value any) json.RawMessage {
 	return encoded
 }
 
-// bridgeSOULBlock is the v2 assistant-profile delegation block for SOUL.md.
+// BridgeSOULBlock is the v2 assistant-profile delegation block for SOUL.md.
 // Instructions are Indonesian (user's language); task briefs handed to omo
 // are English.
-func bridgeSOULBlock(home string) string {
+func BridgeSOULBlock(home string) string {
 	start := "<!-- prabu:omo-delegation:start -->"
 	end := "<!-- prabu:omo-delegation:end -->"
 	lines := []string{

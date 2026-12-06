@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/itokun99/prabu/internal/bridge"
 	"github.com/itokun99/prabu/internal/paths"
 	"io/fs"
 	"os"
@@ -70,7 +71,7 @@ func installRetentionTimer(ctx context.Context, home string, runner commandRunne
 // keeps the OMO RPC host alive for bridge delegation.
 func installOMOHostService(ctx context.Context, home, omoPath string, runner commandRunner) error {
 	path := paths.OMOHostUnitPath(home)
-	content := omoHostUnitContent(omoPath)
+	content := bridge.OmoHostUnitContent(omoPath)
 	if existing, err := os.ReadFile(path); err == nil {
 		if !strings.Contains(string(existing), paths.ManagedMarker) {
 			return fmt.Errorf("refusing to overwrite unmanaged systemd unit %s", path)
@@ -105,7 +106,7 @@ func installOMOHostService(ctx context.Context, home, omoPath string, runner com
 // registerBridgeConfig applies the MCP server registration patch through
 // zeroclaw config patch so the bridge tools reach the prabu agent.
 func registerBridgeConfig(ctx context.Context, home, prabuPath, zeroClaw string, runner commandRunner) error {
-	patch, err := json.Marshal(bridgeConfigPatchOperations(home, prabuPath))
+	patch, err := json.Marshal(bridge.BridgeConfigPatchOperations(home, prabuPath))
 	if err != nil {
 		return fmt.Errorf("encode bridge config patch: %w", err)
 	}
@@ -124,7 +125,7 @@ func writeBridgeAgentInstructions(home string) error {
 	path := filepath.Join(home, paths.ZeroclawWorkspace, "SOUL.md")
 	start := "<!-- prabu:omo-delegation:start -->"
 	end := "<!-- prabu:omo-delegation:end -->"
-	return upsertManagedBlock(path, start, end, bridgeSOULBlock(home))
+	return upsertManagedBlock(path, start, end, bridge.BridgeSOULBlock(home))
 }
 
 // pruneStaleSessions removes session files under sessionDir that have not

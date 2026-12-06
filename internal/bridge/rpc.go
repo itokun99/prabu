@@ -1,11 +1,9 @@
-package main
+package bridge
 
 import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
-	"flag"
 	"fmt"
 	"github.com/itokun99/prabu/internal/paths"
 	"io"
@@ -18,16 +16,19 @@ import (
 	"time"
 )
 
+// Version is set by the main package (ldflags).
+var Version string
+
 const (
 	bridgeTaskTimeout  = 30 * time.Minute
 	bridgeConnectWait  = 10 * time.Second
 	mcpProtocolVersion = "2024-11-05"
 )
 
-// omoRPCSocketPath resolves the omo RPC host socket path for a home
+// OmoRPCSocketPath resolves the omo RPC host socket path for a home
 // directory. Overridable in tests to keep the unix socket path under the
 // OS limit.
-var omoRPCSocketPath = func(home string) string {
+var OmoRPCSocketPath = func(home string) string {
 	return filepath.Join(home, paths.OMORPCSocketRelPath)
 }
 
@@ -35,10 +36,10 @@ var omoRPCSocketPath = func(home string) string {
 
 var taskIDPattern = regexp.MustCompile(`[^a-zA-Z0-9-]+`)
 
-// taskSessionPath derives a per-task session file path from the task text.
+// TaskSessionPath derives a per-task session file path from the task text.
 // One session file per task keeps concurrent tasks on independent session
 // locks instead of the v1 single shared session.
-func taskSessionPath(home, task string) string {
+func TaskSessionPath(home, task string) string {
 	id := taskIDPattern.ReplaceAllString(strings.ToLower(task), "-")
 	id = strings.Trim(id, "-")
 	if len(id) > 48 {
@@ -93,7 +94,7 @@ type omoConn struct {
 
 // dialOmoHost connects to the omo RPC host socket.
 func dialOmoHost(home string) (*omoConn, error) {
-	path := omoRPCSocketPath(home)
+	path := OmoRPCSocketPath(home)
 	conn, err := net.DialTimeout("unix", path, bridgeConnectWait)
 	if err != nil {
 		return nil, fmt.Errorf("connect to OMO RPC host socket %s: %w", path, err)
@@ -175,8 +176,8 @@ func (c *omoConn) awaitResponse(requestID int, events *[]rpcEvent) (*rpcEnvelope
 	return nil, fmt.Errorf("timed out waiting for OMO RPC response to request %d", requestID)
 }
 
-// bridgeTaskResult is what omo_task reports back to the MCP caller.
-type bridgeTaskResult struct {
+// BridgeTaskResult is what omo_task reports back to the MCP caller.
+type BridgeTaskResult struct {
 	SessionID        string            `json:"sessionId"`
 	SessionPath      string            `json:"sessionPath"`
 	Reply            string            `json:"reply"`
@@ -190,31 +191,31 @@ type pendingQuestion struct {
 	Detail json.RawMessage `json:"detail,omitempty"`
 }
 
-// runBridgeTask opens (or reuses) a per-task session, sends the task as a
+// RunBridgeTask opens (or reuses) a per-task session, sends the task as a
 // prompt, and waits for the turn to finish. It returns the assistant reply
 // text plus any question UI requests raised during the turn.
-func runBridgeTask(ctx context.Context, home, task string) (bridgeTaskResult, error) {
+func RunBridgeTask(ctx context.Context, home, task string) (BridgeTaskResult, error) {
 	conn, err := dialOmoHost(home)
 	if err != nil {
-		return bridgeTaskResult{}, err
+		return BridgeTaskResult{}, err
 	}
 	defer conn.conn.Close()
 
-	sessionPath := taskSessionPath(home, task)
+	sessionPath := TaskSessionPath(home, task)
 	if err := os.MkdirAll(filepath.Dir(sessionPath), 0o755); err != nil {
-		return bridgeTaskResult{}, fmt.Errorf("create bridge session directory: %w", err)
+		return BridgeTaskResult{}, fmt.Errorf("create bridge session directory: %w", err)
 	}
 
 	if err := conn.call(rpcEnvelope{Type: "open_session", SessionPath: sessionPath}); err != nil {
-		return bridgeTaskResult{}, err
+		return BridgeTaskResult{}, err
 	}
 	var openEvents []rpcEvent
 	resp, err := conn.awaitResponse(conn.nextID, &openEvents)
 	if err != nil {
-		return bridgeTaskResult{}, fmt.Errorf("open OMO session: %w", err)
+		return BridgeTaskResult{}, fmt.Errorf("open OMO session: %w", err)
 	}
 	if resp.Success == nil || !*resp.Success {
-		return bridgeTaskResult{}, fmt.Errorf("open OMO session: %s", resp.Error)
+		return BridgeTaskResult{}, fmt.Errorf("open OMO session: %s", resp.Error)
 	}
 	var openData struct {
 		SessionID string `json:"sessionId"`
@@ -225,7 +226,7 @@ func runBridgeTask(ctx context.Context, home, task string) (bridgeTaskResult, er
 
 	encodedTask, err := json.Marshal(task)
 	if err != nil {
-		return bridgeTaskResult{}, fmt.Errorf("encode task brief: %w", err)
+		return BridgeTaskResult{}, fmt.Errorf("encode task brief: %w", err)
 	}
 	if err := conn.call(rpcEnvelope{
 		Type:            "prompt",
@@ -234,19 +235,19 @@ func runBridgeTask(ctx context.Context, home, task string) (bridgeTaskResult, er
 		ClientTurnID:    fmt.Sprintf("prabu-turn-%d", time.Now().UnixNano()),
 		Message:         encodedTask,
 	}); err != nil {
-		return bridgeTaskResult{}, err
+		return BridgeTaskResult{}, err
 	}
 	var events []rpcEvent
 	promptResp, err := conn.awaitResponse(conn.nextID, &events)
 	if err != nil {
-		return bridgeTaskResult{}, fmt.Errorf("run OMO task: %w", err)
+		return BridgeTaskResult{}, fmt.Errorf("run OMO task: %w", err)
 	}
 	if promptResp.Success == nil || !*promptResp.Success {
-		return bridgeTaskResult{}, fmt.Errorf("run OMO task: %s", promptResp.Error)
+		return BridgeTaskResult{}, fmt.Errorf("run OMO task: %s", promptResp.Error)
 	}
 	events = append(events, conn.drainTurnEvents()...)
 
-	result := bridgeTaskResult{
+	result := BridgeTaskResult{
 		SessionID:   openData.SessionID,
 		SessionPath: sessionPath,
 	}
@@ -260,7 +261,7 @@ func runBridgeTask(ctx context.Context, home, task string) (bridgeTaskResult, er
 			}
 			_ = json.Unmarshal(ev.Message, &msg)
 			if msg.Role == "assistant" && ev.Type == "message_end" {
-				if text := assistantText(msg.Content); text != "" {
+				if text := AssistantText(msg.Content); text != "" {
 					result.Reply = text
 				}
 			}
@@ -271,11 +272,11 @@ func runBridgeTask(ctx context.Context, home, task string) (bridgeTaskResult, er
 		}
 	}
 	result.Questions = questions
-	result.ExecutionBlocked = replyIndicatesBlockedExecution(result.Reply)
+	result.ExecutionBlocked = ReplyIndicatesBlockedExecution(result.Reply)
 	return result, nil
 }
 
-// replyIndicatesBlockedExecution matches the refusal phrasings omo uses when
+// ReplyIndicatesBlockedExecution matches the refusal phrasings omo uses when
 // it executes nothing because the brief itself closed off its execution
 // channel (forbidding eval/codemode, or naming an unavailable transport).
 // Distinguishing this from a bridge/RPC failure keeps the assistant from
@@ -289,7 +290,7 @@ var blockedExecutionMarkers = []string{
 	"no command was executed",
 }
 
-func replyIndicatesBlockedExecution(reply string) bool {
+func ReplyIndicatesBlockedExecution(reply string) bool {
 	if reply == "" {
 		return false
 	}
@@ -334,8 +335,8 @@ func (c *omoConn) drainTurnEvents() []rpcEvent {
 	return events
 }
 
-// assistantText extracts plain text from an assistant content array.
-func assistantText(content json.RawMessage) string {
+// AssistantText extracts plain text from an assistant content array.
+func AssistantText(content json.RawMessage) string {
 	var parts []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
@@ -352,9 +353,9 @@ func assistantText(content json.RawMessage) string {
 	return strings.Join(texts, "\n")
 }
 
-// runBridgeStatus reports whether the OMO RPC host is reachable.
-func runBridgeStatus(ctx context.Context, home string) (map[string]any, error) {
-	path := omoRPCSocketPath(home)
+// RunBridgeStatus reports whether the OMO RPC host is reachable.
+func RunBridgeStatus(ctx context.Context, home string) (map[string]any, error) {
+	path := OmoRPCSocketPath(home)
 	info, err := os.Stat(path)
 	status := map[string]any{
 		"socket":    path,
@@ -373,8 +374,8 @@ func runBridgeStatus(ctx context.Context, home string) (map[string]any, error) {
 	return status, nil
 }
 
-// runBridgeAnswer answers a pending question UI request.
-func runBridgeAnswer(ctx context.Context, home, questionID, answer string) (map[string]any, error) {
+// RunBridgeAnswer answers a pending question UI request.
+func RunBridgeAnswer(ctx context.Context, home, questionID, answer string) (map[string]any, error) {
 	conn, err := dialOmoHost(home)
 	if err != nil {
 		return nil, err
@@ -405,25 +406,6 @@ func runBridgeAnswer(ctx context.Context, home, questionID, answer string) (map[
 	return map[string]any{"answered": questionID}, nil
 }
 
-// runBridge implements `prabu bridge`: an MCP stdio server exposing the
-// three delegation tools to ZeroClaw.
-func runBridge(ctx context.Context, args []string, streams cliStreams) error {
-	flags := newFlagSet("bridge", streams)
-	var home string
-	flags.StringVar(&home, "home", "", "home directory of the OMO RPC host")
-	if err := parseFlags(flags, args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return err
-	}
-	home, err := resolveHome(home)
-	if err != nil {
-		return err
-	}
-	return serveMCP(ctx, streams, home)
-}
-
 // mcpRequest is the JSON-RPC-shaped MCP envelope.
 type mcpRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -432,10 +414,10 @@ type mcpRequest struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 }
 
-// serveMCP runs the MCP stdio protocol loop with the bridge tools.
-func serveMCP(ctx context.Context, streams cliStreams, home string) error {
-	reader := bufio.NewReader(streams.in)
-	encoder := json.NewEncoder(streams.out)
+// ServeMCP runs the MCP stdio protocol loop with the bridge tools.
+func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, home string) error {
+	reader := bufio.NewReader(in)
+	encoder := json.NewEncoder(out)
 	for {
 		line, err := reader.ReadBytes('\n')
 		if err != nil {
@@ -450,7 +432,7 @@ func serveMCP(ctx context.Context, streams cliStreams, home string) error {
 			_ = encoder.Encode(mcpResult(req.ID, map[string]any{
 				"protocolVersion": mcpProtocolVersion,
 				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "prabu-bridge", "version": version},
+				"serverInfo":      map[string]any{"name": "prabu-bridge", "version": Version},
 			}))
 		case "notifications/initialized", "initialized":
 		case "ping":
@@ -518,11 +500,11 @@ func bridgeToolCall(ctx context.Context, home string, req mcpRequest) map[string
 		if err := json.Unmarshal(params.Arguments, &args); err != nil || args.Task == "" {
 			return mcpError(req.ID, -32602, "task is required")
 		}
-		var res bridgeTaskResult
-		res, callErr = runBridgeTask(ctx, home, args.Task)
+		var res BridgeTaskResult
+		res, callErr = RunBridgeTask(ctx, home, args.Task)
 		result = res
 	case "omo_status":
-		result, callErr = runBridgeStatus(ctx, home)
+		result, callErr = RunBridgeStatus(ctx, home)
 	case "omo_answer":
 		var args struct {
 			QuestionID string `json:"questionId"`
@@ -531,7 +513,7 @@ func bridgeToolCall(ctx context.Context, home string, req mcpRequest) map[string
 		if err := json.Unmarshal(params.Arguments, &args); err != nil || args.QuestionID == "" || args.Answer == "" {
 			return mcpError(req.ID, -32602, "questionId and answer are required")
 		}
-		result, callErr = runBridgeAnswer(ctx, home, args.QuestionID, args.Answer)
+		result, callErr = RunBridgeAnswer(ctx, home, args.QuestionID, args.Answer)
 	default:
 		return mcpError(req.ID, -32602, "unknown tool "+params.Name)
 	}
