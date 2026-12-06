@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/itokun99/prabu/internal/paths"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -103,7 +104,7 @@ func TestSetup_writesMentionRoutingAndOMOShellConfig(t *testing.T) {
 		t.Errorf("SOUL.md must not prescribe sessionless OMO invocations:\n%s", soul)
 	}
 
-	dropInPath := filepath.Join(cli.home, ".config", "systemd", "user", "zeroclaw.service.d", "10-prabu-omo.conf")
+	dropInPath := paths.ZeroclawServiceDropIn(cli.home)
 	dropIn, err := os.ReadFile(dropInPath)
 	if err != nil {
 		t.Fatalf("read ZeroClaw service PATH drop-in: %v", err)
@@ -173,9 +174,9 @@ func TestSetup_installsV2BridgeArtifacts(t *testing.T) {
 		t.Fatalf("prabu setup failed: %v\n%s", err, output)
 	}
 
-	hostUnit := filepath.Join(cli.home, ".config", "systemd", "user", omoHostUnitName)
+	hostUnit := paths.OMOHostUnitPath(cli.home)
 	unitContent := readTestFile(t, hostUnit)
-	if !strings.Contains(string(unitContent), managedMarker) {
+	if !strings.Contains(string(unitContent), paths.ManagedMarker) {
 		t.Errorf("OMO host unit missing managed marker:\n%s", unitContent)
 	}
 	if !strings.Contains(string(unitContent), "host ensure") {
@@ -199,7 +200,7 @@ func TestSetup_installsV2BridgeArtifacts(t *testing.T) {
 func TestDoctor_requiresOMOHostService(t *testing.T) {
 	cli := newPrabuCLI(t)
 	cli.installLifecycleState(t)
-	if err := os.Remove(filepath.Join(cli.home, ".config", "systemd", "user", omoHostUnitName)); err != nil {
+	if err := os.Remove(paths.OMOHostUnitPath(cli.home)); err != nil {
 		t.Fatal(err)
 	}
 	output, err := cli.run(t, prabuInvocation{

@@ -6,6 +6,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/itokun99/prabu/internal/bridge"
+	"github.com/itokun99/prabu/internal/paths"
+	"github.com/itokun99/prabu/internal/systemd"
+	"github.com/itokun99/prabu/internal/zeroclawconfig"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -59,7 +63,7 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 	}
 	runner := newCommandRunner(home, streams)
 	zeroClawPath := filepath.Join(home, ".cargo", "bin", "zeroclaw")
-	zeroClaw, zeroClawInstalled, err := runner.ensureProgram(ctx, "zeroclaw", zeroClawPath, installerSpec{
+	zeroClaw, zeroClawInstalled, err := ensureProgram(ctx, runner, "zeroclaw", zeroClawPath, installerSpec{
 		name:      "ZeroClaw",
 		url:       zeroClawInstallerURL,
 		shell:     "sh",
@@ -69,7 +73,7 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 		return err
 	}
 	omoPath := filepath.Join(home, ".local", "bin", "omo")
-	omo, omoInstalled, err := runner.ensureProgram(ctx, "omo", omoPath, installerSpec{
+	omo, omoInstalled, err := ensureProgram(ctx, runner, "omo", omoPath, installerSpec{
 		name:  "OMO Native",
 		url:   omoInstallerURL,
 		shell: "bash",
@@ -89,38 +93,38 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 		return err
 	}
 
-	configPath := filepath.Join(home, ".zeroclaw", "config.toml")
-	config := setupConfig{
-		provider:    options.provider,
-		model:       options.model,
-		botToken:    token,
-		providerKey: strings.TrimSpace(os.Getenv("PRABU_PROVIDER_API_KEY")),
+	configPath := paths.ZeroclawConfigPath(home)
+	config := zeroclawconfig.Config{
+		Provider:    options.provider,
+		Model:       options.model,
+		BotToken:    token,
+		ProviderKey: strings.TrimSpace(os.Getenv("PRABU_PROVIDER_API_KEY")),
 	}
-	if err := writeConfigSeed(configPath, config, home); err != nil {
+	if err := zeroclawconfig.WriteConfigSeed(configPath, config, home); err != nil {
 		return err
 	}
-	patch, err := configPatch(config, home)
+	patch, err := zeroclawconfig.Patch(config, home)
 	if err != nil {
 		return err
 	}
-	if err := runner.run(ctx, commandSpec{
-		operation: "apply ZeroClaw configuration",
-		program:   zeroClaw,
-		args:      []string{"config", "patch", "-"},
-		stdin:     bytes.NewReader(patch),
-		quiet:     true,
+	if err := runner.Run(ctx, systemd.Command{
+		Operation: "apply ZeroClaw configuration",
+		Program:   zeroClaw,
+		Args:      []string{"config", "patch", "-"},
+		Stdin:     bytes.NewReader(patch),
+		Quiet:     true,
 	}); err != nil {
 		return err
 	}
 
-	if err := writeAgentInstructions(home); err != nil {
+	if err := zeroclawconfig.WriteBridgeAgentInstructions(home); err != nil {
 		return err
 	}
-	if err := runner.run(ctx, commandSpec{
-		operation: "install ZeroClaw user service",
-		program:   zeroClaw,
-		args:      []string{"service", "install"},
-		inheritIn: true,
+	if err := runner.Run(ctx, systemd.Command{
+		Operation: "install ZeroClaw user service",
+		Program:   zeroClaw,
+		Args:      []string{"service", "install"},
+		InheritIn: true,
 	}); err != nil {
 		return err
 	}
@@ -128,21 +132,21 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 	if err := writeInstallManifest(home, manifest); err != nil {
 		return err
 	}
-	if err := writeServicePathDropIn(home, zeroClaw, omo); err != nil {
+	if err := systemd.WriteServicePathDropIn(home, zeroClaw, omo); err != nil {
 		return err
 	}
-	if err := runner.run(ctx, commandSpec{
-		operation: "reload user systemd configuration",
-		program:   "systemctl",
-		args:      []string{"--user", "daemon-reload"},
+	if err := runner.Run(ctx, systemd.Command{
+		Operation: "reload user systemd configuration",
+		Program:   "systemctl",
+		Args:      []string{"--user", "daemon-reload"},
 	}); err != nil {
 		return err
 	}
-	if err := runner.run(ctx, commandSpec{
-		operation: "start ZeroClaw user service",
-		program:   zeroClaw,
-		args:      []string{"service", "start"},
-		inheritIn: true,
+	if err := runner.Run(ctx, systemd.Command{
+		Operation: "start ZeroClaw user service",
+		Program:   zeroClaw,
+		Args:      []string{"service", "start"},
+		InheritIn: true,
 	}); err != nil {
 		return err
 	}
@@ -150,18 +154,18 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 	if err != nil {
 		return fmt.Errorf("identify service user for systemd lingering: %w", err)
 	}
-	if err := runner.run(ctx, commandSpec{
-		operation: "enable systemd lingering for ZeroClaw",
-		program:   "sudo",
-		args:      []string{"loginctl", "enable-linger", account.Username},
-		inheritIn: true,
+	if err := runner.Run(ctx, systemd.Command{
+		Operation: "enable systemd lingering for ZeroClaw",
+		Program:   "sudo",
+		Args:      []string{"loginctl", "enable-linger", account.Username},
+		InheritIn: true,
 	}); err != nil {
 		return err
 	}
-	if err := installRetentionTimer(ctx, home, runner); err != nil {
+	if err := systemd.InstallRetentionTimer(ctx, home, runner); err != nil {
 		return err
 	}
-	if err := installOMOHostService(ctx, home, omo, runner); err != nil {
+	if err := systemd.InstallOMOHostService(ctx, home, omo, bridge.OmoHostUnitContent(omo), runner); err != nil {
 		return err
 	}
 	prabuPath, err := os.Executable()
@@ -172,10 +176,7 @@ func runSetup(ctx context.Context, args []string, streams cliStreams) error {
 	if err != nil {
 		return fmt.Errorf("resolve the prabu executable path: %w", err)
 	}
-	if err := registerBridgeConfig(ctx, home, prabuPath, zeroClaw, runner); err != nil {
-		return err
-	}
-	if err := writeBridgeAgentInstructions(home); err != nil {
+	if err := zeroclawconfig.RegisterBridgeConfig(ctx, home, prabuPath, zeroClaw, runner); err != nil {
 		return err
 	}
 

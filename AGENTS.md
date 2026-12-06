@@ -16,10 +16,13 @@ prabu/
 ├── cli.go           # Command dispatch, usage, shared flag parsing
 ├── setup.go         # setup: install ZeroClaw/OMO, seed config, start service, bridge + host unit
 ├── setup_input.go   # setup flags, validation, terminal token prompt
-├── setup_config.go  # ZeroClaw config seed/patch, v1 SOUL block builder, systemd PATH drop-in
-├── bridge.go        # v2: MCP stdio server + OMO RPC client (omo_task/omo_status/omo_answer)
-├── bridge_config.go # v2: OMO host unit content, MCP registration patch, SOUL v2 block
-├── retention.go     # prune-sessions command, systemd retention timer, setup helpers
+├── bridge_cmd.go    # `prabu bridge` dispatch into internal/bridge
+├── retention.go     # `prabu prune-sessions` dispatch into internal/retention
+├── internal/paths          # path and unit-name constants (single source)
+├── internal/bridge         # v2: MCP stdio server + OMO RPC client (omo_task/omo_status/omo_answer)
+├── internal/zeroclawconfig # TOML seed, JSON patch ops, SOUL v2 block, PATH drop-in
+├── internal/systemd        # systemd unit/timer/drop-in writers + subprocess runner
+├── internal/retention      # session pruning logic (prabu-v2 scope)
 ├── install.go       # Installer download, subprocess runner, child env sanitizing
 ├── manifest.go      # ~/.config/prabu/install.json read/write (Version must be 1)
 ├── doctor.go        # doctor: readiness checks against manifest + live files
@@ -36,16 +39,16 @@ prabu/
 | Add/modify a subcommand | `cli.go` (`runCLI` switch) | unknown command → error naming `prabu --help` |
 | Setup flow order | `setup.go` | manifest check → ensureProgram ×2 → config seed → service |
 | Flags for a command | `setup_input.go`, `lifecycle.go` | `parseSetupOptions` / `parseLifecycleOptions` |
-| ZeroClaw config contents | `setup_config.go` (`configSeed`) | exact TOML emitted; patch ops for secrets |
-| Credential routing | `setup.go` + `setup_config.go` | token → stdin of `zeroclaw config patch -` |
-| PATH for systemd service | `setup_config.go:writeServicePathDropIn` | drop-in at `~/.config/systemd/user/zeroclaw.service.d/10-prabu-omo.conf` |
+| ZeroClaw config contents | `internal/zeroclawconfig` (`Seed`) | exact TOML emitted; patch ops for secrets |
+| Credential routing | `setup.go` + `internal/zeroclawconfig` | token → stdin of `zeroclaw config patch -` |
+| PATH for systemd service | `internal/systemd.WriteServicePathDropIn` | drop-in at `~/.config/systemd/user/zeroclaw.service.d/10-prabu-omo.conf` |
 | Install state | `manifest.go` | `~/.config/prabu/install.json`, mode 0600 |
 | Readiness checks | `doctor.go` | checks binaries, config strings, service, drop-in, SOUL.md, retention timer, OMO host unit, bridge registration |
 | Update/uninstall safety | `lifecycle.go` | refuses to touch paths outside the manifest |
-| MCP bridge tools | `bridge.go` | `prabu bridge` — MCP stdio server; RPC client speaks JSON lines to `~/.omo/agent/rpc/rpc.sock` |
-| OMO RPC protocol | `bridge.go` (`rpcEnvelope`, `awaitResponse`, `drainTurnEvents`) | requests `{id,type,...}`; responses `{id,type:"response",success}`; events `message_start/end`, `entry_appended`, `extension_ui_request` |
-| Bridge registration | `bridge_config.go` | `[[mcp.servers]]` append + `mcp_bundles` grant via `zeroclaw config patch` |
-| Session retention | `retention.go` | `prabu prune-sessions`; scope `~/.omo/agent/sessions/prabu-telegram` only |
+| MCP bridge tools | `internal/bridge` | `prabu bridge` — MCP stdio server; RPC client speaks JSON lines to `~/.omo/agent/rpc/rpc.sock` |
+| OMO RPC protocol | `internal/bridge` (`rpcEnvelope`, `awaitResponse`, `drainTurnEvents`) | requests `{id,type,...}`; responses `{id,type:"response",success}`; events `message_start/end`, `entry_appended`, `extension_ui_request` |
+| Bridge registration | `internal/bridge` (`BridgeConfigPatchOperations`) | `[[mcp.servers]]` append + `mcp_bundles` grant via `zeroclaw config patch` |
+| Session retention | `internal/retention` | `prabu prune-sessions`; scope `~/.omo/agent/sessions/prabu-v2` only (legacy prabu-telegram untouched) |
 
 ## CODE MAP
 
@@ -57,10 +60,10 @@ prabu/
 | `runSetup` | func | setup.go | full bootstrap orchestration |
 | `parseSetupOptions` | func | setup_input.go | flags: `--home --provider --model --yes --non-interactive` |
 | `confirmSetup` | func | setup_input.go | interactive `[y/N]` gate |
-| `configSeed` | func | setup_config.go | builds base config.toml (schema_version 4) |
-| `applyConfigPatch` | func | setup_config.go | JSON patch ops → `zeroclaw config patch -` stdin |
-| `writeAgentInstructions` | func | setup_config.go | managed SOUL.md block with OMO delegation rules |
-| `writeServicePathDropIn` | func | setup_config.go | systemd user service PATH override |
+| `Seed` | func | internal/zeroclawconfig/config.go | builds base config.toml (schema_version 4) |
+| `Patch` | func | internal/zeroclawconfig/config.go | JSON patch ops → `zeroclaw config patch -` stdin |
+| `WriteBridgeAgentInstructions` | func | internal/zeroclawconfig/config.go | managed SOUL.md v2 delegation block |
+| `WriteServicePathDropIn` | func | internal/systemd/units.go | systemd user service PATH override |
 | `commandRunner` | type | install.go | context-aware subprocess wrapper for installers/CLI |
 | `ensureProgram` | func | install.go | find on PATH else run official installer |
 | `installManifest` | type | manifest.go | ZeroClawPath/OMOPath/ServiceManaged, versioned |

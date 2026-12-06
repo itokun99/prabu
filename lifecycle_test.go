@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/itokun99/prabu/internal/paths"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,43 +133,43 @@ func TestUninstall_removesManagedRuntimeButPreservesUserData(t *testing.T) {
 
 func (cli prabuCLI) installLifecycleState(t *testing.T) lifecycleFixture {
 	t.Helper()
-	paths := lifecycleFixture{
+	fx := lifecycleFixture{
 		configPath:         filepath.Join(cli.home, ".zeroclaw", "config.toml"),
 		soulPath:           filepath.Join(cli.home, ".zeroclaw", "agents", "prabu", "workspace", "SOUL.md"),
 		zeroPath:           filepath.Join(cli.home, ".cargo", "bin", "zeroclaw"),
 		omoPath:            filepath.Join(cli.home, ".local", "bin", "omo"),
-		unitPath:           filepath.Join(cli.home, ".config", "systemd", "user", "zeroclaw.service"),
-		dropInPath:         filepath.Join(cli.home, ".config", "systemd", "user", "zeroclaw.service.d", "10-prabu-omo.conf"),
+		unitPath:           filepath.Join(paths.SystemdUserDir(cli.home), "zeroclaw.service"),
+		dropInPath:         paths.ZeroclawServiceDropIn(cli.home),
 		manifestPath:       filepath.Join(cli.home, ".config", "prabu", "install.json"),
 		secretPath:         filepath.Join(cli.home, ".zeroclaw", "secrets", "telegram.enc"),
-		retentionUnitPath:  filepath.Join(cli.home, ".config", "systemd", "user", "prabu-retention.service"),
-		retentionTimerPath: filepath.Join(cli.home, ".config", "systemd", "user", "prabu-retention.timer"),
-		omoHostUnitPath:    filepath.Join(cli.home, ".config", "systemd", "user", omoHostUnitName),
+		retentionUnitPath:  paths.RetentionUnitPath(cli.home),
+		retentionTimerPath: paths.RetentionTimerPath(cli.home),
+		omoHostUnitPath:    paths.OMOHostUnitPath(cli.home),
 	}
 	for _, directory := range []string{
-		filepath.Dir(paths.configPath),
-		filepath.Dir(paths.soulPath),
-		filepath.Dir(paths.zeroPath),
-		filepath.Dir(paths.omoPath),
-		filepath.Dir(paths.unitPath),
-		filepath.Dir(paths.dropInPath),
-		filepath.Dir(paths.manifestPath),
-		filepath.Dir(paths.secretPath),
+		filepath.Dir(fx.configPath),
+		filepath.Dir(fx.soulPath),
+		filepath.Dir(fx.zeroPath),
+		filepath.Dir(fx.omoPath),
+		filepath.Dir(fx.unitPath),
+		filepath.Dir(fx.dropInPath),
+		filepath.Dir(fx.manifestPath),
+		filepath.Dir(fx.secretPath),
 	} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
 			t.Fatalf("create lifecycle fixture directory: %v", err)
 		}
 	}
 	for source, destination := range map[string]string{
-		filepath.Join(cli.bin, "zeroclaw"): paths.zeroPath,
-		filepath.Join(cli.bin, "omo"):      paths.omoPath,
+		filepath.Join(cli.bin, "zeroclaw"): fx.zeroPath,
+		filepath.Join(cli.bin, "omo"):      fx.omoPath,
 	} {
 		content := readTestFile(t, source)
 		if err := os.WriteFile(destination, content, 0o700); err != nil {
 			t.Fatalf("install lifecycle fixture executable: %v", err)
 		}
 	}
-	writeTestFile(t, paths.configPath, []byte(`schema_version = 4
+	writeTestFile(t, fx.configPath, []byte(`schema_version = 4
 
 [providers.models.ollama.prabu]
 model = "llama3.1"
@@ -204,13 +205,13 @@ command = "prabu"
 [mcp_bundles.prabu]
 servers = ["prabu-bridge"]
 `), 0o600)
-	writeTestFile(t, paths.soulPath, []byte("operator-authored workspace data\n"), 0o600)
-	writeTestFile(t, paths.unitPath, []byte("[Service]\nExecStart=/managed/zeroclaw\n"), 0o600)
-	writeTestFile(t, paths.dropInPath, []byte(managedMarker+"\n[Service]\nEnvironment=PATH=%h/.local/bin\n"), 0o600)
-	writeTestFile(t, paths.secretPath, []byte("enc:fixture\n"), 0o600)
-	writeTestFile(t, paths.retentionUnitPath, []byte(managedMarker+"\n[Service]\nExecStart=/usr/local/bin/prabu prune-sessions\n"), 0o600)
-	writeTestFile(t, paths.retentionTimerPath, []byte(managedMarker+"\n[Timer]\nOnCalendar=daily\n"), 0o600)
-	writeTestFile(t, paths.omoHostUnitPath, []byte(managedMarker+"\n[Service]\nExecStart=/usr/local/bin/omo host ensure\n"), 0o600)
+	writeTestFile(t, fx.soulPath, []byte("operator-authored workspace data\n"), 0o600)
+	writeTestFile(t, fx.unitPath, []byte("[Service]\nExecStart=/managed/zeroclaw\n"), 0o600)
+	writeTestFile(t, fx.dropInPath, []byte(paths.ManagedMarker+"\n[Service]\nEnvironment=PATH=%h/.local/bin\n"), 0o600)
+	writeTestFile(t, fx.secretPath, []byte("enc:fixture\n"), 0o600)
+	writeTestFile(t, fx.retentionUnitPath, []byte(paths.ManagedMarker+"\n[Service]\nExecStart=/usr/local/bin/prabu prune-sessions\n"), 0o600)
+	writeTestFile(t, fx.retentionTimerPath, []byte(paths.ManagedMarker+"\n[Timer]\nOnCalendar=daily\n"), 0o600)
+	writeTestFile(t, fx.omoHostUnitPath, []byte(paths.ManagedMarker+"\n[Service]\nExecStart=/usr/local/bin/omo host ensure\n"), 0o600)
 	manifest, err := json.Marshal(struct {
 		Version           int    `json:"version"`
 		ZeroClawPath      string `json:"zeroclaw_path"`
@@ -220,17 +221,17 @@ servers = ["prabu-bridge"]
 		ServiceManaged    bool   `json:"service_managed"`
 	}{
 		Version:           1,
-		ZeroClawPath:      paths.zeroPath,
+		ZeroClawPath:      fx.zeroPath,
 		ZeroClawInstalled: true,
-		OMOPath:           paths.omoPath,
+		OMOPath:           fx.omoPath,
 		OMOInstalled:      true,
 		ServiceManaged:    true,
 	})
 	if err != nil {
 		t.Fatalf("encode lifecycle manifest: %v", err)
 	}
-	writeTestFile(t, paths.manifestPath, manifest, 0o600)
-	return paths
+	writeTestFile(t, fx.manifestPath, manifest, 0o600)
+	return fx
 }
 
 func readTestFile(t *testing.T, path string) []byte {

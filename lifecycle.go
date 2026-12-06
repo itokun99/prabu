@@ -5,9 +5,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/itokun99/prabu/internal/paths"
+	"github.com/itokun99/prabu/internal/systemd"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 type lifecycleOptions struct {
@@ -32,46 +33,46 @@ func runUpdate(ctx context.Context, args []string, streams cliStreams) error {
 		return err
 	}
 	runner := newCommandRunner(home, streams)
-	zeroClaw, err := runner.lookup("zeroclaw")
+	zeroClaw, err := runner.Lookup("zeroclaw")
 	if err != nil {
 		return err
 	}
 	if filepath.Clean(zeroClaw) != filepath.Clean(manifest.ZeroClawPath) {
 		return errors.New("ZeroClaw executable differs from Prabu's install manifest")
 	}
-	omo, err := runner.lookup("omo")
+	omo, err := runner.Lookup("omo")
 	if err != nil {
 		return err
 	}
 	if filepath.Clean(omo) != filepath.Clean(manifest.OMOPath) {
 		return errors.New("OMO Native executable differs from Prabu's install manifest")
 	}
-	if err := runner.run(ctx, commandSpec{
-		operation: "update ZeroClaw",
-		program:   zeroClaw,
-		args:      []string{"update", "--force"},
-		inheritIn: true,
+	if err := runner.Run(ctx, systemd.Command{
+		Operation: "update ZeroClaw",
+		Program:   zeroClaw,
+		Args:      []string{"update", "--force"},
+		InheritIn: true,
 	}); err != nil {
 		return err
 	}
 	if manifest.OMOInstalled {
-		if err := runner.install(ctx, installerSpec{name: "OMO Native", url: omoInstallerURL, shell: "bash"}); err != nil {
+		if err := install(ctx, runner, installerSpec{name: "OMO Native", url: omoInstallerURL, shell: "bash"}); err != nil {
 			return err
 		}
-	} else if err := runner.run(ctx, commandSpec{
-		operation: "update OMO Native",
-		program:   omo,
-		args:      []string{"update"},
-		inheritIn: true,
+	} else if err := runner.Run(ctx, systemd.Command{
+		Operation: "update OMO Native",
+		Program:   omo,
+		Args:      []string{"update"},
+		InheritIn: true,
 	}); err != nil {
 		return err
 	}
 	if manifest.ServiceManaged {
-		if err := runner.run(ctx, commandSpec{
-			operation: "restart ZeroClaw service after update",
-			program:   zeroClaw,
-			args:      []string{"service", "restart"},
-			inheritIn: true,
+		if err := runner.Run(ctx, systemd.Command{
+			Operation: "restart ZeroClaw service after update",
+			Program:   zeroClaw,
+			Args:      []string{"service", "restart"},
+			InheritIn: true,
 		}); err != nil {
 			return err
 		}
@@ -104,7 +105,7 @@ func runUninstall(ctx context.Context, args []string, streams cliStreams) error 
 	}
 	runner := newCommandRunner(home, streams)
 	if manifest.ServiceManaged {
-		zeroClaw, err := runner.lookup("zeroclaw")
+		zeroClaw, err := runner.Lookup("zeroclaw")
 		if err != nil {
 			return err
 		}
@@ -112,48 +113,48 @@ func runUninstall(ctx context.Context, args []string, streams cliStreams) error 
 			return errors.New("ZeroClaw executable differs from Prabu's install manifest")
 		}
 		for _, action := range []string{"stop", "uninstall"} {
-			if err := runner.run(ctx, commandSpec{
-				operation: "remove ZeroClaw service",
-				program:   zeroClaw,
-				args:      []string{"service", action},
-				inheritIn: true,
+			if err := runner.Run(ctx, systemd.Command{
+				Operation: "remove ZeroClaw service",
+				Program:   zeroClaw,
+				Args:      []string{"service", action},
+				InheritIn: true,
 			}); err != nil {
 				return err
 			}
 		}
 	}
 	for _, timerAction := range []string{"disable", "stop"} {
-		if err := runner.run(ctx, commandSpec{
-			operation: "disable prabu retention timer",
-			program:   "systemctl",
-			args:      []string{"--user", timerAction, "prabu-retention.timer"},
+		if err := runner.Run(ctx, systemd.Command{
+			Operation: "disable prabu retention timer",
+			Program:   "systemctl",
+			Args:      []string{"--user", timerAction, paths.RetentionTimerName},
 		}); err != nil {
 			return err
 		}
 	}
 	for _, hostAction := range []string{"disable", "stop"} {
-		if err := runner.run(ctx, commandSpec{
-			operation: "disable OMO RPC host service",
-			program:   "systemctl",
-			args:      []string{"--user", hostAction, omoHostUnitName},
+		if err := runner.Run(ctx, systemd.Command{
+			Operation: "disable OMO RPC host service",
+			Program:   "systemctl",
+			Args:      []string{"--user", hostAction, paths.OMOHostUnitName},
 		}); err != nil {
 			return err
 		}
 	}
-	if err := removeOMOHostUnit(home); err != nil {
+	if err := systemd.RemoveOMOHostUnit(home); err != nil {
 		return err
 	}
-	if err := removeServicePathDropIn(home); err != nil {
+	if err := systemd.RemoveServicePathDropIn(home); err != nil {
 		return err
 	}
-	if err := removeRetentionTimer(home); err != nil {
+	if err := systemd.RemoveRetentionTimer(home); err != nil {
 		return err
 	}
 	if manifest.ServiceManaged {
-		if err := runner.run(ctx, commandSpec{
-			operation: "reload user systemd configuration",
-			program:   "systemctl",
-			args:      []string{"--user", "daemon-reload"},
+		if err := runner.Run(ctx, systemd.Command{
+			Operation: "reload user systemd configuration",
+			Program:   "systemctl",
+			Args:      []string{"--user", "daemon-reload"},
 		}); err != nil {
 			return err
 		}
@@ -194,44 +195,6 @@ func parseLifecycleOptions(args []string, streams cliStreams, command lifecycleC
 		return lifecycleOptions{}, false, err
 	}
 	return options, false, nil
-}
-
-func removeServicePathDropIn(home string) error {
-	path := filepath.Join(home, ".config", "systemd", "user", "zeroclaw.service.d", "10-prabu-omo.conf")
-	content, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read ZeroClaw service override: %w", err)
-	}
-	if !strings.Contains(string(content), managedMarker) {
-		return nil
-	}
-	if err := os.Remove(path); err != nil {
-		return fmt.Errorf("remove Prabu ZeroClaw service override: %w", err)
-	}
-	return nil
-}
-
-// removeOMOHostUnit deletes the prabu-owned OMO RPC host unit. Unmanaged
-// files (no marker) are left alone.
-func removeOMOHostUnit(home string) error {
-	path := filepath.Join(home, ".config", "systemd", "user", omoHostUnitName)
-	content, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read OMO host unit %s: %w", path, err)
-	}
-	if !strings.Contains(string(content), managedMarker) {
-		return nil
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove OMO host unit %s: %w", path, err)
-	}
-	return nil
 }
 
 func removeIfPresent(path string) error {
