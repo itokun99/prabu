@@ -78,7 +78,9 @@ Send the bot a private message and complete ZeroClaw's pairing flow before using
 
 ## ZeroClaw configuration
 
-Prabu manages the `prabu` provider, risk profile, agent, and Telegram channel aliases in `~/.zeroclaw/config.toml` (schema version 4). The generated configuration uses a supervised profile, workspace-only file access, and a minimal ZeroClaw tool set that includes the shell tool. The shell allowlist contains only `omo`; shell delegation is auto-approved so the Telegram assistant can wait for OMO without an extra approval round-trip. Other tools continue to follow ZeroClaw's policy.
+Prabu manages the `prabu` provider, risk profile, agent, and Telegram channel aliases in `~/.zeroclaw/config.toml` (schema version 4). The generated configuration uses a supervised profile, workspace-only file access, and a minimal ZeroClaw tool set that includes the shell tool. The shell allowlist contains only `omo`, and `auto_approve` is empty: every shell call that does not start with `omo` is a medium-risk operation that hits ZeroClaw's approval gate instead of running silently. This keeps the enforcement boundary honest — the Telegram assistant is meant to delegate execution to OMO through the prabu bridge, not to run commands itself. Other tools continue to follow ZeroClaw's policy.
+
+The seeded provider sets `context_window = 1000000` explicitly. ZeroClaw's auto-detection fills this from the provider's model catalog, and gateways that expose no context-window metadata silently fall back to a small default, which breaks long Telegram threads with `context window exceeded` errors before a request is ever sent. `doctor` warns when the setting is absent.
 
 The channel has `mention_only = true` and retains ZeroClaw's default per-user session scope, including within forum topics. The Telegram bot token is set through ZeroClaw's secret-aware config path and is not placed in the TOML file.
 
@@ -99,7 +101,7 @@ The agent's `SOUL.md` instructs ZeroClaw to delegate execution tasks through OMO
 
 `prune-sessions` removes delegated OMO Telegram session artifacts under `~/.omo/agent/sessions/prabu-telegram` that have not been modified for 30 days. `setup` installs the `prabu-retention` systemd user unit and timer that runs this command daily; `doctor` verifies the timer is active, and `uninstall` disables and removes it. Session files outside `prabu-telegram` are never touched.
 
-`prabu bridge [--home <path>]` runs the v2 MCP stdio server (normally spawned by ZeroClaw, not by hand). It connects to the OMO RPC host socket and exposes `omo_task`, `omo_status`, and `omo_answer`. Use it directly only for diagnostics: send MCP `initialize` / `tools/list` / `tools/call` JSON-RPC lines on stdin.
+`prabu bridge [--home <path>]` runs the v2 MCP stdio server (normally spawned by ZeroClaw, not by hand). It connects to the OMO RPC host socket and exposes `omo_task`, `omo_status`, and `omo_answer`. Use it directly only for diagnostics: send MCP `initialize` / `tools/list` / `tools/call` JSON-RPC lines on stdin. `omo_task` results carry `executionBlocked: true` when OMO executed nothing because the brief itself closed off its execution channel (forbidding `eval`/`codemode`, or naming an unavailable transport like omo-relay) — fix the brief instead of blaming the bridge.
 
 ## Repository structure
 

@@ -199,6 +199,30 @@ func writeLine(writer *bufio.Writer, value map[string]any) {
 	_ = writer.Flush()
 }
 
+func TestReplyIndicatesBlockedExecution_marksRefusalPhrasings(t *testing.T) {
+	blocked := []string{
+		"I can't run the command without `eval`/codemode; that is the only shell execution interface available here. No command was run.",
+		"I could not start step 1 on `itopc`: the relay returned `no transport: the device service is not connected`.",
+		"no command was executed, output omitted",
+	}
+	for _, reply := range blocked {
+		if !replyIndicatesBlockedExecution(reply) {
+			t.Errorf("reply should be marked executionBlocked: %q", reply)
+		}
+	}
+	ok := []string{
+		"",
+		"TASK_DONE",
+		"The tests pass. EXIT=0 on all three packages.",
+		"I ran the command; exit code 0.",
+	}
+	for _, reply := range ok {
+		if replyIndicatesBlockedExecution(reply) {
+			t.Errorf("reply should not be marked executionBlocked: %q", reply)
+		}
+	}
+}
+
 func TestRunBridgeTask_fullTurnAgainstFakeHost(t *testing.T) {
 	home := t.TempDir()
 	startFakeOmoHost(t, home)

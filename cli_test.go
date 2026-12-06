@@ -48,8 +48,9 @@ func TestSetup_writesMentionRoutingAndOMOShellConfig(t *testing.T) {
 		"schema_version = 4",
 		"[risk_profiles.prabu]",
 		"allowed_commands = [\"omo\"]",
-		"auto_approve = [\"shell\"]",
+		"auto_approve = []",
 		"always_ask = []",
+		"context_window = 1000000",
 		"[agents.prabu]",
 		"channels = [\"telegram.prabu\"]",
 		"[channels.telegram.prabu]",
@@ -87,7 +88,7 @@ func TestSetup_writesMentionRoutingAndOMOShellConfig(t *testing.T) {
 	if len(bytes.TrimSpace(soul)) == 0 {
 		t.Fatal("ZeroClaw agent workspace must contain its OMO delegation instructions")
 	}
-	for _, want := range []string{"omo_task", "omo_answer", "prabu-bridge"} {
+	for _, want := range []string{"omo_task", "omo_answer", "prabu-bridge", "executionBlocked", "eval/codemode"} {
 		if !bytes.Contains(soul, []byte(want)) {
 			t.Errorf("SOUL.md missing v2 delegation directive %q:\n%s", want, soul)
 		}

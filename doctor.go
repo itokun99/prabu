@@ -40,7 +40,7 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 		for _, required := range []string{
 			"mention_only = true",
 			"allowed_commands = [\"omo\"]",
-			"auto_approve = [\"shell\"]",
+			"auto_approve = []",
 		} {
 			if !strings.Contains(string(config), required) {
 				problems = append(problems, "ZeroClaw config is missing "+required)
@@ -48,6 +48,12 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 		}
 		if !strings.Contains(string(config), "prabu-bridge") {
 			problems = append(problems, "prabu bridge MCP server is not registered")
+		}
+		if strings.Contains(string(config), "auto_approve = [\"shell\"]") {
+			problems = append(problems, "ZeroClaw auto_approve must not include shell (every execution goes through OMO)")
+		}
+		if !strings.Contains(string(config), "context_window") {
+			problems = append(problems, "ZeroClaw model context_window is not set (absent value falls back to a small default)")
 		}
 	}
 	if !manifest.ServiceManaged {

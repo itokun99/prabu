@@ -172,12 +172,13 @@ func (cli prabuCLI) installLifecycleState(t *testing.T) lifecycleFixture {
 
 [providers.models.ollama.prabu]
 model = "llama3.1"
+context_window = 1000000
 
 [risk_profiles.prabu]
 level = "supervised"
 workspace_only = true
 allowed_commands = ["omo"]
-auto_approve = ["shell"]
+auto_approve = []
 always_ask = []
 
 [agents.prabu]
