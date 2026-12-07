@@ -1,3 +1,14 @@
+## v1.4.0
+
+## What's Changed
+* ci: GitHub Actions release workflow by @itokun99 in https://github.com/itokun99/prabu/pull/16
+* fix(config): explicit context_window, empty auto_approve, bridge executionBlocked signal by @itokun99 in https://github.com/itokun99/prabu/pull/20
+* Refactor: dead v1 path removal, constants consolidation, package-by-feature restructure by @itokun99 in https://github.com/itokun99/prabu/pull/21
+* feat(release): automate SemVer release versioning by @itokun99 in https://github.com/itokun99/prabu/pull/27
+
+
+**Full Changelog**: https://github.com/itokun99/prabu/compare/v1.3.0...v1.4.0
+
 ## v0.0.0-80d0031
 
 ## What's Changed
