@@ -148,7 +148,7 @@ Prabu itself uses only the Go standard library.
 
 ## Documentation
 
-The documentation site lives in [`website/`](website/) and is built with VitePress. Its pages are ported from this README.
+The documentation site lives in [`website/`](website/) and is built with VitePress. Its pages are ported from this README. Multi-agent support is still an exploration, not a feature; the design notes and the verified ZeroClaw constraints live in [`website/reference/multi-agent.md`](website/reference/multi-agent.md).
 
 ```sh
 cd website

@@ -37,6 +37,7 @@ export default defineConfig({
           items: [
             { text: "CLI commands", link: "/reference/cli" },
             { text: "Bridge tools", link: "/reference/bridge-tools" },
+            { text: "Multi-agent (exploration)", link: "/reference/multi-agent" },
             { text: "Repository structure", link: "/reference/repository" },
           ],
         },
@@ -47,6 +48,7 @@ export default defineConfig({
           items: [
             { text: "CLI commands", link: "/reference/cli" },
             { text: "Bridge tools", link: "/reference/bridge-tools" },
+            { text: "Multi-agent (exploration)", link: "/reference/multi-agent" },
             { text: "Repository structure", link: "/reference/repository" },
           ],
         },
