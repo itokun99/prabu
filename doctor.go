@@ -96,6 +96,9 @@ func runDoctor(ctx context.Context, args []string, streams cliStreams) error {
 	if err != nil || !strings.Contains(string(hostContent), paths.ManagedMarker) {
 		problems = append(problems, "OMO RPC host service unit is missing")
 	} else {
+		if !strings.Contains(string(hostContent), "SENPI_RPC_HOST_COLD_START=persistent") {
+			problems = append(problems, "OMO RPC host service unit predates the persistent lifecycle (re-run setup or update)")
+		}
 		hostStatus, err := runner.Output(ctx, systemd.Command{
 			Operation: "check OMO RPC host service",
 			Program:   "systemctl",

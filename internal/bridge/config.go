@@ -15,6 +15,11 @@ type PatchOperation struct {
 // OmoHostUnitContent builds the systemd user unit that keeps the OMO RPC
 // host alive. The host daemon is launched via `omo host ensure`, which
 // starts or reuses the shared RPC host bound to ~/.omo/agent/rpc/rpc.sock.
+//
+// SENPI_RPC_HOST_COLD_START=persistent disables OMO's default transient
+// lifecycle: a transient host idle-exits after 15 minutes (idleExitMs
+// 900000) and every later bridge call fails with ENOENT on the socket
+// while this oneshot unit still reports active (exited).
 func OmoHostUnitContent(omoPath string) string {
 	return strings.Join([]string{
 		paths.ManagedMarker,
@@ -25,6 +30,7 @@ func OmoHostUnitContent(omoPath string) string {
 		"[Service]",
 		"Type=oneshot",
 		"RemainAfterExit=yes",
+		`Environment="SENPI_RPC_HOST_COLD_START=persistent"`,
 		"ExecStart=" + omoPath + " host ensure",
 		"",
 		"[Install]",
@@ -79,6 +85,11 @@ func BridgeSOULBlock(home string) string {
 		"- OMO mengeksekusi lewat tools eval/codemode bawaan sesinya. TASK BRIEF TIDAK BOLEH melarang `eval`, `codemode`, atau tools eksekusi bawaan omo lainnya — melarangnya membuat omo tidak bisa mengeksekusi apa pun dan task gagal tanpa output.",
 		"- Jangan pula memerintahkan jalur eksekusi lain (omo-relay, ssh ke device lain, runner eksternal) kecuali jalur itu sudah terverifikasi tersedia.",
 		"- Brief yang benar menyebut goal, konteks, constraints, dan acceptance criteria — biarkan omo memilih tool eksekusinya sendiri.",
+		"",
+		"## Shell diblokir? Jangan probing, langsung delegasikan (WAJIB)",
+		"- Shell hanya boleh menjalankan `omo`. Kalau sebuah shell command ditolak/dibatasi, JANGAN mencoba mengakalinya dengan tool file lain (read_file, glob, grep, dan sejenisnya) satu per satu — itu membakar budget tool iteration dan menunda jawaban user.",
+		"- Langsung delegasikan pemeriksaan itu ke OMO lewat `omo_task`; itulah fungsi bridge. Satu percobaan delegasi, lalu laporkan hasilnya.",
+		"- Kalau delegasi juga tidak mungkin, tanyakan ke user. Jangan mengulang probing.",
 		"",
 		"## Larangan",
 		"- JANGAN menjalankan shell command apa pun selain melalui tools prabu-bridge. allowed_commands tetap hanya `omo`.",

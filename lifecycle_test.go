@@ -100,6 +100,13 @@ func TestUpdate_preservesConfigurationSecretsAndWorkspace(t *testing.T) {
 	if got := readTestFile(t, fixture.soulPath); !bytes.Equal(got, soulBefore) {
 		t.Error("update changed agent workspace instructions")
 	}
+	unit, unitErr := os.ReadFile(fixture.omoHostUnitPath)
+	if unitErr != nil {
+		t.Fatalf("update must leave the managed OMO host unit at %s: %v", fixture.omoHostUnitPath, unitErr)
+	}
+	if !strings.Contains(string(unit), "SENPI_RPC_HOST_COLD_START=persistent") {
+		t.Errorf("update must rewrite the managed OMO host unit for the persistent lifecycle:\n%s", unit)
+	}
 }
 
 func TestUninstall_removesManagedRuntimeButPreservesUserData(t *testing.T) {
@@ -211,7 +218,7 @@ servers = ["prabu-bridge"]
 	writeTestFile(t, fx.secretPath, []byte("enc:fixture\n"), 0o600)
 	writeTestFile(t, fx.retentionUnitPath, []byte(paths.ManagedMarker+"\n[Service]\nExecStart=/usr/local/bin/prabu prune-sessions\n"), 0o600)
 	writeTestFile(t, fx.retentionTimerPath, []byte(paths.ManagedMarker+"\n[Timer]\nOnCalendar=daily\n"), 0o600)
-	writeTestFile(t, fx.omoHostUnitPath, []byte(paths.ManagedMarker+"\n[Service]\nExecStart=/usr/local/bin/omo host ensure\n"), 0o600)
+	writeTestFile(t, fx.omoHostUnitPath, []byte(paths.ManagedMarker+"\n[Service]\nEnvironment=\"SENPI_RPC_HOST_COLD_START=persistent\"\nExecStart=/usr/local/bin/omo host ensure\n"), 0o600)
 	manifest, err := json.Marshal(struct {
 		Version           int    `json:"version"`
 		ZeroClawPath      string `json:"zeroclaw_path"`

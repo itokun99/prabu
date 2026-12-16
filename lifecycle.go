@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/itokun99/prabu/internal/bridge"
 	"github.com/itokun99/prabu/internal/paths"
 	"github.com/itokun99/prabu/internal/systemd"
 	"os"
@@ -76,6 +77,11 @@ func runUpdate(ctx context.Context, args []string, streams cliStreams) error {
 		}); err != nil {
 			return err
 		}
+	}
+	// Rewrite the managed OMO host unit so hosts installed before the
+	// persistent lifecycle pick up SENPI_RPC_HOST_COLD_START=persistent.
+	if err := systemd.InstallOMOHostService(ctx, home, omo, bridge.OmoHostUnitContent(omo), runner); err != nil {
+		return err
 	}
 	fmt.Fprintln(streams.out, "Updated ZeroClaw and OMO Native; user config and workspace were preserved.")
 	return nil

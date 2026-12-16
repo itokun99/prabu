@@ -44,6 +44,7 @@ func Seed(config Config, home string) ([]byte, error) {
 [providers.models.%s.prabu]
 model = %s
 context_window = 1000000
+fallback_models = ["glm-5.3", "gemini-3.8-flash"]
 
 [risk_profiles.prabu]
 level = "supervised"
@@ -58,6 +59,9 @@ forbidden_paths = ["/etc", "/root", "/usr", "/bin", "/sbin", "/lib", "/opt", "/b
 model_provider = "%s.prabu"
 risk_profile = "prabu"
 channels = ["telegram.prabu"]
+
+[channels]
+model_fallback_notice = "redacted"
 
 [channels.telegram.prabu]
 enabled = false
@@ -103,6 +107,8 @@ func Patch(config Config, home string) ([]byte, error) {
 		{Operation: "add", Path: "/shell_tool/timeout_secs", Value: json.RawMessage("1800")},
 		{Operation: "add", Path: "/providers/models/custom/prabu/timeout_secs", Value: json.RawMessage("600")},
 		{Operation: "add", Path: "/providers/models/custom/prabu/context_window", Value: json.RawMessage("1000000")},
+		{Operation: "add", Path: "/providers/models/custom/prabu/fallback_models", Value: json.RawMessage(`["glm-5.3", "gemini-3.8-flash"]`)},
+		{Operation: "add", Path: "/channels/model_fallback_notice", Value: json.RawMessage(`"redacted"`)},
 	}
 	operations = append(operations, values...)
 	agentValues := []struct {
