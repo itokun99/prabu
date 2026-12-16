@@ -1,3 +1,11 @@
+## v1.5.0
+
+## What's Changed
+* Backlog: persistent OMO host, bridge recovery tools, fallback seed, no-probing SOUL, docs site by @itokun99 in https://github.com/itokun99/prabu/pull/29
+
+
+**Full Changelog**: https://github.com/itokun99/prabu/compare/v1.4.0...v1.5.0
+
 ## v1.4.0
 
 ## What's Changed
