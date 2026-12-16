@@ -45,9 +45,35 @@ func InstallRetentionTimer(ctx context.Context, home string, runner Runner) erro
 }
 
 // InstallOMOHostService writes and enables the systemd user unit that
-// keeps the OMO RPC host alive for bridge delegation.
+// keeps the OMO RPC host alive for bridge delegation. A managed unit is
+// rewritten on every run so an existing host picks up the persistent
+// lifecycle instead of keeping OMO's transient default.
 func InstallOMOHostService(ctx context.Context, home, omoPath, unitContent string, runner Runner) error {
-	path := paths.OMOHostUnitPath(home)
+	if err := writeManagedUnit(paths.OMOHostUnitPath(home), unitContent); err != nil {
+		return err
+	}
+	for _, step := range []struct {
+		operation string
+		args      []string
+	}{
+		{operation: "reload user systemd configuration", args: []string{"--user", "daemon-reload"}},
+		{operation: "enable OMO RPC host service", args: []string{"--user", "enable", "--now", paths.OMOHostUnitName}},
+		{operation: "restart OMO RPC host service after unit refresh", args: []string{"--user", "restart", paths.OMOHostUnitName}},
+	} {
+		if err := runner.Run(ctx, Command{
+			Operation: step.operation,
+			Program:   "systemctl",
+			Args:      step.args,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeManagedUnit replaces a prabu-owned unit file. An unmanaged file is
+// never touched.
+func writeManagedUnit(path, content string) error {
 	if existing, err := os.ReadFile(path); err == nil {
 		if !strings.Contains(string(existing), paths.ManagedMarker) {
 			return fmt.Errorf("refusing to overwrite unmanaged systemd unit %s", path)
@@ -58,23 +84,8 @@ func InstallOMOHostService(ctx context.Context, home, omoPath, unitContent strin
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create systemd user directory: %w", err)
 	}
-	if err := os.WriteFile(path, []byte(unitContent), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		return fmt.Errorf("write systemd unit %s: %w", path, err)
-	}
-	for _, step := range []struct {
-		operation string
-		args      []string
-	}{
-		{operation: "reload user systemd configuration", args: []string{"--user", "daemon-reload"}},
-		{operation: "enable OMO RPC host service", args: []string{"--user", "enable", "--now", paths.OMOHostUnitName}},
-	} {
-		if err := runner.Run(ctx, Command{
-			Operation: step.operation,
-			Program:   "systemctl",
-			Args:      step.args,
-		}); err != nil {
-			return err
-		}
 	}
 	return nil
 }

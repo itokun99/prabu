@@ -1,5 +1,7 @@
 # prabu
 
+[![Docs](https://img.shields.io/badge/docs-VitePress-646cff)](website/)
+
 **Personal Assistant / AI setup for your homelab**
 
 Prabu bootstraps a personal AI assistant on a Linux homelab. It installs and configures [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) as the Telegram-facing assistant and [OMO Native](https://github.com/code-yeongyu/oh-my-openagent) as its delegated execution harness.
@@ -16,7 +18,7 @@ ZeroClaw owns Telegram polling, authorization, chat sessions, and forum-topic re
 - Installs ZeroClaw and OMO Native using their official installers.
 - Configures ZeroClaw with a model provider, a Telegram channel, and agent instructions that delegate execution to OMO through the prabu-bridge MCP tools.
 - Registers the prabu-bridge MCP server in ZeroClaw and grants it to the prabu agent through `mcp_bundles`.
-- Installs and enables `prabu-omo-host.service`, a oneshot user unit that runs `omo host ensure` so the OMO RPC host is up after boot and login.
+- Installs and enables `prabu-omo-host.service`, a oneshot user unit that runs `omo host ensure` with `SENPI_RPC_HOST_COLD_START=persistent` so the OMO RPC host stays up after boot and login instead of idle-exiting after 15 minutes.
 - Keeps the shell tool restricted to the `omo` executable with a bounded 30-minute timeout; execution goes through the bridge.
 - Installs and starts ZeroClaw's user-scoped systemd service, adds OMO's install directory to its `PATH`, and enables systemd lingering.
 - Stores the Telegram token through ZeroClaw's secret-aware config interface; the token is not written to `config.toml`.
@@ -80,7 +82,11 @@ Send the bot a private message and complete ZeroClaw's pairing flow before using
 
 Prabu manages the `prabu` provider, risk profile, agent, and Telegram channel aliases in `~/.zeroclaw/config.toml` (schema version 4). The generated configuration uses a supervised profile, workspace-only file access, and a minimal ZeroClaw tool set that includes the shell tool. The shell allowlist contains only `omo`, and `auto_approve` is empty: every shell call that does not start with `omo` is a medium-risk operation that hits ZeroClaw's approval gate instead of running silently. This keeps the enforcement boundary honest — the Telegram assistant is meant to delegate execution to OMO through the prabu bridge, not to run commands itself. Other tools continue to follow ZeroClaw's policy.
 
+The managed `SOUL.md` block states the same rule from the agent's side: when a shell command is blocked, the assistant must not probe alternative file tools one by one to work around the restriction — that burns the tool-iteration budget and delays the answer. It delegates the inspection to OMO with `omo_task` immediately, makes one delegation attempt, reports the result, and asks the user if delegation is impossible. The `zeroclawconfig` tests assert this directive as an exact string so a future edit of the block cannot drop it silently.
+
 The seeded provider sets `context_window = 1000000` explicitly. ZeroClaw's auto-detection fills this from the provider's model catalog, and gateways that expose no context-window metadata silently fall back to a small default, which breaks long Telegram threads with `context window exceeded` errors before a request is ever sent. `doctor` warns when the setting is absent.
+
+The seed also sets `fallback_models = ["glm-5.3", "gemini-3.8-flash"]` and `[channels] model_fallback_notice = "redacted"`: when the primary model returns a server error, ZeroClaw retries the next model on the same endpoint instead of failing the turn with `The selected model provider returned a server error`, and the notice tells the user a fallback answered without naming the model. Override the chain with `zeroclaw config set providers.models.custom.prabu.fallback_models '["model-a","model-b"]'`. Setup only seeds a config that does not exist yet, so upgrade an existing host with `prabu update` or by patching the chain by hand.
 
 The channel has `mention_only = true` and retains ZeroClaw's default per-user session scope, including within forum topics. The Telegram bot token is set through ZeroClaw's secret-aware config path and is not placed in the TOML file.
 
@@ -101,7 +107,9 @@ The agent's `SOUL.md` instructs ZeroClaw to delegate execution tasks through OMO
 
 `prune-sessions` removes delegated OMO session artifacts under `~/.omo/agent/sessions/prabu-v2` (the directory the v2 bridge writes) that have not been modified for 30 days. `setup` installs the `prabu-retention` systemd user unit and timer that runs this command daily; `doctor` verifies the timer is active, and `uninstall` disables and removes it. Session files outside `prabu-v2` are never touched; the legacy `prabu-telegram` directory from the v1 delegation is left untouched and can be removed manually.
 
-`prabu bridge [--home <path>]` runs the v2 MCP stdio server (normally spawned by ZeroClaw, not by hand). It connects to the OMO RPC host socket and exposes `omo_task`, `omo_status`, and `omo_answer`. Use it directly only for diagnostics: send MCP `initialize` / `tools/list` / `tools/call` JSON-RPC lines on stdin. `omo_task` results carry `executionBlocked: true` when OMO executed nothing because the brief itself closed off its execution channel (forbidding `eval`/`codemode`, or naming an unavailable transport like omo-relay) — fix the brief instead of blaming the bridge.
+`prabu bridge [--home <path>]` runs the v2 MCP stdio server (normally spawned by ZeroClaw, not by hand). It connects to the OMO RPC host socket and exposes `omo_task`, `omo_status`, `omo_tail`, `omo_interrupt`, and `omo_answer`. Use it directly only for diagnostics: send MCP `initialize` / `tools/list` / `tools/call` JSON-RPC lines on stdin. `omo_task` results carry `executionBlocked: true` when OMO executed nothing because the brief itself closed off its execution channel (forbidding `eval`/`codemode`, or naming an unavailable transport like omo-relay) — fix the brief instead of blaming the bridge.
+
+ZeroClaw caps every MCP tool call at 600 seconds (`tool_timeout_secs` cannot go higher), while `omo_task` keeps waiting up to 30 minutes. Any delegated task longer than ten minutes is therefore cut on the ZeroClaw side even though OMO keeps working, and the assistant sees a timeout with no output. The bridge opens every task session with `retain_on_disconnect: true`, so the cut only detaches the bridge: the task keeps running in OMO and stays listed. Recovery pattern: on a timeout, call `omo_tail {sessionPath}` to read the newest entries and report real progress, and `omo_interrupt {sessionPath}` to stop a task that should not continue. Prefer `sessionPath` over `sessionId`: a `sessionId` is a per-host-epoch routing handle that dies with the bridge process, while the path survives and reopens the session. `omo_task` reports `running: true` when the turn did not finish inside its own window, so the assistant knows to tail instead of reporting an empty success.
 
 ## Repository structure
 
@@ -118,7 +126,7 @@ doctor.go         readiness checks
 lifecycle.go      update/uninstall orchestration
 retention.go      prune-sessions command dispatch
 internal/paths          single source of path and unit-name constants
-internal/bridge         MCP stdio server + OMO RPC client (omo_task/omo_status/omo_answer)
+internal/bridge         MCP stdio server + OMO RPC client (omo_task/omo_status/omo_tail/omo_interrupt/omo_answer)
 internal/zeroclawconfig TOML seed, JSON patch ops, SOUL.md block writer
 internal/systemd        systemd unit/timer/drop-in writers + subprocess runner
 internal/retention      session pruning logic
@@ -137,6 +145,28 @@ go vet ./...
 ```
 
 Prabu itself uses only the Go standard library.
+
+## Documentation
+
+The documentation site lives in [`website/`](website/) and is built with VitePress. Its pages are ported from this README.
+
+```sh
+cd website
+npm install
+npm run dev     # local preview with hot reload
+npm run build   # static build into website/.vitepress/dist
+```
+
+`bun install` works as well. Build artifacts (`node_modules/`, `.vitepress/dist/`, `.vitepress/cache/`) are gitignored.
+
+### Deploy to Vercel
+
+1. Import this repository in Vercel.
+2. Set **Root Directory** to `website/`.
+3. Keep the detected settings, or set Build Command `npm run build` and Output Directory `.vitepress/dist` (both already pinned in [`website/vercel.json`](website/vercel.json)).
+4. Deploy. Pushes to `main` deploy automatically, and pull requests get preview URLs.
+
+The site is served from the domain root. Set `VITEPRESS_BASE` when hosting it under a sub-path.
 
 ## Licensing
 

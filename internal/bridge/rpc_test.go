@@ -96,8 +96,8 @@ func TestBridgeMCP_initializeToolsListAndUnknownMethod(t *testing.T) {
 		Tools []map[string]any `json:"tools"`
 	}
 	_ = json.Unmarshal(responses["2"]["result"].(json.RawMessage), &listResult)
-	if len(listResult.Tools) != 3 {
-		t.Fatalf("expected 3 tools, got %d", len(listResult.Tools))
+	if len(listResult.Tools) != 5 {
+		t.Fatalf("expected 5 tools, got %d", len(listResult.Tools))
 	}
 	if responses["3"]["error"] == nil {
 		t.Fatal("unknown method must return a JSON-RPC error")
@@ -187,6 +187,41 @@ func (h *fakeOmoHost) serve(conn net.Conn) {
 			writeLine(writer, map[string]any{"id": id, "type": "response", "command": "prompt", "success": true})
 		case "extension_ui_response":
 			writeLine(writer, map[string]any{"id": id, "type": "response", "command": "extension_ui_response", "success": true})
+		case "list_sessions":
+			writeLine(writer, map[string]any{"id": id, "type": "response", "command": "list_sessions", "success": true,
+				"data": map[string]any{"sessions": []map[string]any{
+					{"sessionId": "fake-1", "durableSessionId": "durable-1", "sessionPath": "/tmp/fake-1.jsonl", "status": "open"},
+					{"sessionId": "rpc-idle", "durableSessionId": "durable-idle", "sessionPath": "/tmp/idle.jsonl", "status": "open"},
+				}}})
+		case "attach_session":
+			if allowed := map[any]any{"fake-1": "durable-1", "rpc-idle": "durable-idle"}[env["sessionId"]]; env["durableSessionId"] != allowed {
+				writeLine(writer, map[string]any{"id": id, "type": "response", "command": "attach_session", "success": false,
+					"error": "session_identity_mismatch"})
+				continue
+			}
+			writeLine(writer, map[string]any{"id": id, "type": "response", "command": "attach_session", "success": true,
+				"data": map[string]any{"sessionId": env["sessionId"], "attached": true}})
+		case "interrupt":
+			if env["sessionId"] == "rpc-idle" {
+				writeLine(writer, map[string]any{"id": id, "type": "response", "command": "interrupt", "success": true,
+					"data": map[string]any{"interrupted": false}})
+				continue
+			}
+			writeLine(writer, map[string]any{"id": id, "type": "response", "command": "interrupt", "success": true,
+				"data": map[string]any{"interrupted": true, "turnId": env["turnId"]}})
+		case "get_entries":
+			if env["sessionId"] == "rpc-9" {
+				writeLine(writer, map[string]any{"id": id, "type": "response", "command": "get_entries", "success": false,
+					"error": "unknown_session"})
+				continue
+			}
+			writeLine(writer, map[string]any{"id": id, "type": "response", "command": "get_entries", "success": true,
+				"data": map[string]any{"leafId": "e2", "entries": []map[string]any{
+					{"id": "e1", "type": "message", "message": map[string]any{"role": "user", "content": []map[string]any{{"type": "text", "text": "do the thing"}}}},
+					{"id": "e2", "type": "message", "message": map[string]any{"role": "assistant", "content": []map[string]any{{"type": "text", "text": "step 1 done"}}}},
+				}}})
+		case "abort":
+			writeLine(writer, map[string]any{"id": id, "type": "response", "command": "abort", "success": true})
 		default:
 			writeLine(writer, map[string]any{"id": id, "type": "response", "command": cmd, "success": false, "error": "unknown command"})
 		}
@@ -239,6 +274,107 @@ func TestRunBridgeTask_fullTurnAgainstFakeHost(t *testing.T) {
 	}
 	if !strings.HasPrefix(result.SessionPath, paths.OMOBridgeSessionDir(home)) {
 		t.Fatalf("session path out of scope: %s", result.SessionPath)
+	}
+}
+
+func TestRunBridgeTail_returnsNewestEntries(t *testing.T) {
+	home := t.TempDir()
+	host := startFakeOmoHost(t, home)
+
+	result, err := RunBridgeTail(t.Context(), home, "fake-1", "", 20)
+	if err != nil {
+		t.Fatalf("RunBridgeTail: %v", err)
+	}
+	entries, ok := result["entries"].([]map[string]any)
+	if !ok || len(entries) != 2 {
+		t.Fatalf("entries = %#v", result["entries"])
+	}
+	if entries[1]["text"] != "step 1 done" {
+		t.Fatalf("last entry text = %v", entries[1]["text"])
+	}
+	var request map[string]any
+	for _, env := range host.received {
+		if env["type"] == "get_entries" {
+			request = env
+		}
+	}
+	if request == nil || request["tail"] != float64(20) || request["observe"] != true {
+		t.Fatalf("get_entries must send tail+observe: %#v", request)
+	}
+	if request["sessionId"] != "fake-1" {
+		t.Fatalf("get_entries sessionId = %v", request["sessionId"])
+	}
+}
+
+func TestRunBridgeInterrupt_attachesThenInterrupts(t *testing.T) {
+	home := t.TempDir()
+	host := startFakeOmoHost(t, home)
+
+	result, err := RunBridgeInterrupt(t.Context(), home, "fake-1", "", "")
+	if err != nil {
+		t.Fatalf("RunBridgeInterrupt: %v", err)
+	}
+	if result["interrupted"] != true {
+		t.Fatalf("interrupted = %v", result["interrupted"])
+	}
+	order := make([]string, 0, 3)
+	for _, env := range host.received {
+		if tp, _ := env["type"].(string); tp == "list_sessions" || tp == "attach_session" || tp == "interrupt" {
+			order = append(order, tp)
+		}
+	}
+	if strings.Join(order, ",") != "list_sessions,attach_session,interrupt" {
+		t.Fatalf("command order = %v", order)
+	}
+}
+
+func TestRunBridgeInterrupt_refusesUnknownSession(t *testing.T) {
+	home := t.TempDir()
+	startFakeOmoHost(t, home)
+
+	if _, err := RunBridgeInterrupt(t.Context(), home, "nope", "", ""); err == nil || !strings.Contains(err.Error(), "unknown OMO session") {
+		t.Fatalf("expected unknown-session error, got %v", err)
+	}
+}
+
+func TestRunBridgeTail_reopensParkedSessionByPath(t *testing.T) {
+	home := t.TempDir()
+	host := startFakeOmoHost(t, home)
+
+	result, err := RunBridgeTail(t.Context(), home, "rpc-9", "/tmp/reopen.jsonl", 5)
+	if err != nil {
+		t.Fatalf("stale handle must recover through sessionPath: %v", err)
+	}
+	if result["sessionId"] != "fake-1" {
+		t.Fatalf("tail must report the handle it reopened: %v", result["sessionId"])
+	}
+	if entries, _ := result["entries"].([]map[string]any); len(entries) != 2 {
+		t.Fatalf("entries after reopen = %#v", result["entries"])
+	}
+	var reopened bool
+	for _, env := range host.received {
+		if env["type"] == "open_session" && env["sessionPath"] == "/tmp/reopen.jsonl" {
+			reopened = true
+		}
+	}
+	if !reopened {
+		t.Fatal("tail must reopen the parked session by its path")
+	}
+}
+
+func TestRunBridgeInterrupt_fallsBackToAbortWhenNoTurnStreams(t *testing.T) {
+	home := t.TempDir()
+	host := startFakeOmoHost(t, home)
+
+	result, err := RunBridgeInterrupt(t.Context(), home, "rpc-idle", "", "")
+	if err != nil {
+		t.Fatalf("RunBridgeInterrupt: %v", err)
+	}
+	if result["interrupted"] != true || result["aborted"] != true {
+		t.Fatalf("a waiting session must be ended by abort: %#v", result)
+	}
+	if last := host.received[len(host.received)-1]["type"]; last != "abort" {
+		t.Fatalf("last command = %v", last)
 	}
 }
 

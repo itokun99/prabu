@@ -19,7 +19,7 @@ prabu/
 ├── bridge_cmd.go    # `prabu bridge` dispatch into internal/bridge
 ├── retention.go     # `prabu prune-sessions` dispatch into internal/retention
 ├── internal/paths          # path and unit-name constants (single source)
-├── internal/bridge         # v2: MCP stdio server + OMO RPC client (omo_task/omo_status/omo_answer)
+├── internal/bridge         # v2: MCP stdio server + OMO RPC client (omo_task/omo_status/omo_tail/omo_interrupt/omo_answer)
 ├── internal/zeroclawconfig # TOML seed, JSON patch ops, SOUL v2 block, PATH drop-in
 ├── internal/systemd        # systemd unit/timer/drop-in writers + subprocess runner
 ├── internal/retention      # session pruning logic (prabu-v2 scope)
@@ -45,7 +45,7 @@ prabu/
 | Install state | `manifest.go` | `~/.config/prabu/install.json`, mode 0600 |
 | Readiness checks | `doctor.go` | checks binaries, config strings, service, drop-in, SOUL.md, retention timer, OMO host unit, bridge registration |
 | Update/uninstall safety | `lifecycle.go` | refuses to touch paths outside the manifest |
-| MCP bridge tools | `internal/bridge` | `prabu bridge` — MCP stdio server; RPC client speaks JSON lines to `~/.omo/agent/rpc/rpc.sock` |
+| MCP bridge tools | `internal/bridge` | `prabu bridge` — MCP stdio server; RPC client speaks JSON lines to `~/.omo/agent/rpc/rpc.sock`. `omo_tail` reads newest entries by `sessionPath`; `omo_interrupt` attaches then interrupts, falling back to `abort` for a session waiting on a background child. Task sessions open with `retain_on_disconnect: true` so a 600s MCP cut does not kill in-flight work. |
 | OMO RPC protocol | `internal/bridge` (`rpcEnvelope`, `awaitResponse`, `drainTurnEvents`) | requests `{id,type,...}`; responses `{id,type:"response",success}`; events `message_start/end`, `entry_appended`, `extension_ui_request` |
 | Bridge registration | `internal/bridge` (`BridgeConfigPatchOperations`) | `[[mcp.servers]]` append + `mcp_bundles` grant via `zeroclaw config patch` |
 | Session retention | `internal/retention` | `prabu prune-sessions`; scope `~/.omo/agent/sessions/prabu-v2` only (legacy prabu-telegram untouched) |

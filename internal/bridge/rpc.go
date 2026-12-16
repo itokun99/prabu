@@ -62,13 +62,23 @@ type rpcEnvelope struct {
 	Data      json.RawMessage `json:"data,omitempty"`
 	Client    string          `json:"client,omitempty"`
 	// prompt command fields
-	ClientMessageID string          `json:"clientMessageId,omitempty"`
-	ClientTurnID    string          `json:"clientTurnId,omitempty"`
-	SessionPath     string          `json:"sessionPath,omitempty"`
-	Message         json.RawMessage `json:"message,omitempty"`
+	ClientMessageID  string          `json:"clientMessageId,omitempty"`
+	ClientTurnID     string          `json:"clientTurnId,omitempty"`
+	DurableSessionID string          `json:"durableSessionId,omitempty"`
+	SessionPath      string          `json:"sessionPath,omitempty"`
+	Message          json.RawMessage `json:"message,omitempty"`
 	// extension_ui_response fields
 	UIRequestID string          `json:"uiRequestId,omitempty"`
 	Payload     json.RawMessage `json:"payload,omitempty"`
+	// interrupt fields
+	TurnID string `json:"turnId,omitempty"`
+	// get_entries fields
+	Tail    int  `json:"tail,omitempty"`
+	Observe bool `json:"observe,omitempty"`
+	// open_session field: a retained session detaches instead of closing when
+	// its client disconnects, so work cut by zeroclaw's 600s MCP timeout keeps
+	// running and stays reachable by omo_tail.
+	RetainOnDisconnect bool `json:"retain_on_disconnect,omitempty"`
 }
 
 // rpcEvent is a server-initiated event line.
@@ -181,6 +191,7 @@ type BridgeTaskResult struct {
 	SessionID        string            `json:"sessionId"`
 	SessionPath      string            `json:"sessionPath"`
 	Reply            string            `json:"reply"`
+	Running          bool              `json:"running,omitempty"`
 	Questions        []pendingQuestion `json:"pendingQuestions,omitempty"`
 	ExecutionBlocked bool              `json:"executionBlocked,omitempty"`
 }
@@ -206,7 +217,7 @@ func RunBridgeTask(ctx context.Context, home, task string) (BridgeTaskResult, er
 		return BridgeTaskResult{}, fmt.Errorf("create bridge session directory: %w", err)
 	}
 
-	if err := conn.call(rpcEnvelope{Type: "open_session", SessionPath: sessionPath}); err != nil {
+	if err := conn.call(rpcEnvelope{Type: "open_session", SessionPath: sessionPath, RetainOnDisconnect: true}); err != nil {
 		return BridgeTaskResult{}, err
 	}
 	var openEvents []rpcEvent
@@ -273,6 +284,10 @@ func RunBridgeTask(ctx context.Context, home, task string) (BridgeTaskResult, er
 	}
 	result.Questions = questions
 	result.ExecutionBlocked = ReplyIndicatesBlockedExecution(result.Reply)
+	// A tool call can outlast the quiet window: the turn may still be running and no
+	// assistant text exists yet. Say so instead of returning an empty reply the
+	// assistant would report as a finished task with no output.
+	result.Running = result.Reply == "" && result.SessionID != ""
 	return result, nil
 }
 
@@ -374,6 +389,238 @@ func RunBridgeStatus(ctx context.Context, home string) (map[string]any, error) {
 	return status, nil
 }
 
+// RunBridgeTail returns the newest entries of an OMO session so a task cut by
+// zeroclaw's 600s MCP timeout can be inspected instead of guessed. get_entries
+// is on the unattached read allow-list, so no attach_session is needed.
+//
+// A sessionId is a per-host-epoch routing handle: once the bridge process that
+// started the task exits, that handle answers unknown_session. sessionPath
+// survives, so a tail should carry the path omo_task reported.
+func RunBridgeTail(ctx context.Context, home, sessionID, sessionPath string, limit int) (map[string]any, error) {
+	conn, err := dialOmoHost(home)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.conn.Close()
+
+	if limit <= 0 {
+		limit = 50
+	}
+
+	read := func(reference string) (*rpcEnvelope, error) {
+		if err := conn.call(rpcEnvelope{Type: "get_entries", SessionID: reference, Tail: limit, Observe: true}); err != nil {
+			return nil, err
+		}
+		return conn.awaitResponse(conn.nextID, nil)
+	}
+
+	resp, err := read(sessionID)
+	if err == nil && (resp.Success == nil || !*resp.Success) {
+		err = fmt.Errorf("read OMO session %s: %s", sessionID, resp.Error)
+	}
+	if err != nil && sessionPath != "" {
+		// Reopen the parked session so this host can read it again; open_session
+		// resumes a known transcript and yields a fresh routing handle.
+		if reopenErr := conn.call(rpcEnvelope{Type: "open_session", SessionPath: sessionPath}); reopenErr == nil {
+			openResp, openErr := conn.awaitResponse(conn.nextID, nil)
+			if openErr == nil && openResp.Success != nil && *openResp.Success {
+				var openData struct {
+					SessionID string `json:"sessionId"`
+				}
+				_ = json.Unmarshal(openResp.Data, &openData)
+				if openData.SessionID != "" {
+					sessionID = openData.SessionID
+					resp, err = read(sessionID)
+					if err == nil && (resp.Success == nil || !*resp.Success) {
+						err = fmt.Errorf("read OMO session %s: %s", sessionID, resp.Error)
+					}
+				}
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var data struct {
+		Entries []struct {
+			ID         string          `json:"id"`
+			Type       string          `json:"type"`
+			CustomType string          `json:"customType"`
+			Message    json.RawMessage `json:"message"`
+		} `json:"entries"`
+		LeafID any `json:"leafId"`
+	}
+	if len(resp.Data) > 0 {
+		if err := json.Unmarshal(resp.Data, &data); err != nil {
+			return nil, fmt.Errorf("decode OMO session entries: %w", err)
+		}
+	}
+
+	entries := make([]map[string]any, 0, len(data.Entries))
+	for _, entry := range data.Entries {
+		item := map[string]any{"id": entry.ID, "type": entry.Type}
+		if entry.CustomType != "" {
+			item["customType"] = entry.CustomType
+		}
+		var message struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		}
+		if len(entry.Message) > 0 && json.Unmarshal(entry.Message, &message) == nil {
+			if message.Role != "" {
+				item["role"] = message.Role
+			}
+			if text := AssistantText(message.Content); text != "" {
+				item["text"] = text
+			}
+		}
+		entries = append(entries, item)
+	}
+	return map[string]any{
+		"sessionId":   sessionID,
+		"sessionPath": sessionPath,
+		"entries":     entries,
+		"leafId":      data.LeafID,
+	}, nil
+}
+
+// RunBridgeInterrupt stops the running turn of an OMO session. interrupt is
+// attachment-gated, so the bridge attaches using the ids list_sessions reports
+// (routing handle and durable id differ once a host restarts).
+func RunBridgeInterrupt(ctx context.Context, home, sessionID, sessionPath, turnID string) (map[string]any, error) {
+	conn, err := dialOmoHost(home)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.conn.Close()
+
+	handle, durable, err := conn.resolveSession(sessionID, sessionPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.call(rpcEnvelope{Type: "attach_session", SessionID: handle, DurableSessionID: durable}); err != nil {
+		return nil, err
+	}
+	attachResp, err := conn.awaitResponse(conn.nextID, nil)
+	if err != nil {
+		return nil, fmt.Errorf("attach OMO session %s: %w", handle, err)
+	}
+	if attachResp.Success == nil || !*attachResp.Success {
+		return nil, fmt.Errorf("attach OMO session %s: %s", handle, attachResp.Error)
+	}
+
+	if err := conn.call(rpcEnvelope{Type: "interrupt", SessionID: handle, TurnID: turnID}); err != nil {
+		return nil, err
+	}
+	resp, err := conn.awaitResponse(conn.nextID, nil)
+	if err != nil {
+		return nil, fmt.Errorf("interrupt OMO session %s: %w", handle, err)
+	}
+	if resp.Success == nil || !*resp.Success {
+		return nil, fmt.Errorf("interrupt OMO session %s: %s", handle, resp.Error)
+	}
+
+	result := map[string]any{"sessionId": handle, "interrupted": false}
+	var data struct {
+		Interrupted bool   `json:"interrupted"`
+		TurnID      string `json:"turnId"`
+	}
+	if len(resp.Data) > 0 && json.Unmarshal(resp.Data, &data) == nil {
+		result["interrupted"] = data.Interrupted
+		if data.TurnID != "" {
+			result["turnId"] = data.TurnID
+		}
+	}
+	if data.Interrupted {
+		return result, nil
+	}
+
+	// interrupt only stops a turn that is actively streaming. A session waiting
+	// on a background child reports interrupted:false, and abort is what ends
+	// that turn.
+	if err := conn.call(rpcEnvelope{Type: "abort", SessionID: handle}); err != nil {
+		return nil, err
+	}
+	abortResp, err := conn.awaitResponse(conn.nextID, nil)
+	if err != nil {
+		return nil, fmt.Errorf("abort OMO session %s: %w", handle, err)
+	}
+	if abortResp.Success != nil && *abortResp.Success {
+		result["interrupted"] = true
+		result["aborted"] = true
+	}
+	return result, nil
+}
+
+// resolveSession maps any session reference the caller holds onto the pair
+// attach_session expects: the routing handle and the transcript's durable id.
+// list_sessions reports both; open_session answers the handle as data.sessionId
+// and the durable id as data.state.sessionId. The path is tried first because a
+// routing handle dies with the bridge process and the path does not.
+func (c *omoConn) resolveSession(reference, sessionPath string) (handle, durable string, err error) {
+	if err := c.call(rpcEnvelope{Type: "list_sessions"}); err != nil {
+		return "", "", err
+	}
+	resp, err := c.awaitResponse(c.nextID, nil)
+	if err != nil {
+		return "", "", fmt.Errorf("list OMO sessions: %w", err)
+	}
+	if resp.Success == nil || !*resp.Success {
+		return "", "", fmt.Errorf("list OMO sessions: %s", resp.Error)
+	}
+	var data struct {
+		Sessions []struct {
+			SessionID        string `json:"sessionId"`
+			DurableSessionID string `json:"durableSessionId"`
+			SessionPath      string `json:"sessionPath"`
+		} `json:"sessions"`
+	}
+	if len(resp.Data) > 0 {
+		if err := json.Unmarshal(resp.Data, &data); err != nil {
+			return "", "", fmt.Errorf("decode OMO session list: %w", err)
+		}
+	}
+	for _, session := range data.Sessions {
+		byRef := reference != "" && (session.SessionID == reference || session.DurableSessionID == reference)
+		byPath := reference == "" && sessionPath != "" && session.SessionPath == sessionPath
+		if !byRef && !byPath {
+			continue
+		}
+		durable = session.DurableSessionID
+		if durable == "" {
+			durable = session.SessionID
+		}
+		return session.SessionID, durable, nil
+	}
+	if sessionPath != "" {
+		if err := c.call(rpcEnvelope{Type: "open_session", SessionPath: sessionPath}); err != nil {
+			return "", "", err
+		}
+		openResp, err := c.awaitResponse(c.nextID, nil)
+		if err != nil {
+			return "", "", fmt.Errorf("reopen OMO session %s: %w", sessionPath, err)
+		}
+		if openResp.Success == nil || !*openResp.Success {
+			return "", "", fmt.Errorf("reopen OMO session %s: %s", sessionPath, openResp.Error)
+		}
+		var openData struct {
+			SessionID string `json:"sessionId"`
+			State     struct {
+				SessionID string `json:"sessionId"`
+			} `json:"state"`
+		}
+		_ = json.Unmarshal(openResp.Data, &openData)
+		if openData.SessionID != "" {
+			if openData.State.SessionID != "" {
+				return openData.SessionID, openData.State.SessionID, nil
+			}
+			return openData.SessionID, openData.SessionID, nil
+		}
+	}
+	return "", "", fmt.Errorf("unknown OMO session %s", reference)
+}
+
 // RunBridgeAnswer answers a pending question UI request.
 func RunBridgeAnswer(ctx context.Context, home, questionID, answer string) (map[string]any, error) {
 	conn, err := dialOmoHost(home)
@@ -468,6 +715,30 @@ func bridgeTools() []map[string]any {
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
+			"name":        "omo_tail",
+			"description": "Read the newest entries of an OMO session returned by omo_task. Use it after a long task is cut by zeroclaw's 600s MCP timeout to see what actually ran instead of guessing.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"sessionId":   map[string]any{"type": "string", "description": "sessionId from the omo_task result (valid only in the host epoch that produced it)."},
+					"sessionPath": map[string]any{"type": "string", "description": "sessionPath from the omo_task result; survives a bridge restart and is preferred."},
+					"limit":       map[string]any{"type": "integer", "description": "Newest entries to return (default 50)."},
+				},
+			},
+		},
+		{
+			"name":        "omo_interrupt",
+			"description": "Stop the running turn of an OMO session, e.g. a delegated task that outlived its caller.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"sessionId":   map[string]any{"type": "string", "description": "sessionId from the omo_task result."},
+					"sessionPath": map[string]any{"type": "string", "description": "sessionPath from the omo_task result; preferred after a bridge restart."},
+					"turnId":      map[string]any{"type": "string", "description": "Optional turn to interrupt; the running turn by default."},
+				},
+			},
+		},
+		{
 			"name":        "omo_answer",
 			"description": "Answer a question OMO raised (from omo_task output) so the task can continue.",
 			"inputSchema": map[string]any{
@@ -505,6 +776,26 @@ func bridgeToolCall(ctx context.Context, home string, req mcpRequest) map[string
 		result = res
 	case "omo_status":
 		result, callErr = RunBridgeStatus(ctx, home)
+	case "omo_tail":
+		var args struct {
+			SessionID   string `json:"sessionId"`
+			SessionPath string `json:"sessionPath"`
+			Limit       int    `json:"limit"`
+		}
+		if err := json.Unmarshal(params.Arguments, &args); err != nil || (args.SessionID == "" && args.SessionPath == "") {
+			return mcpError(req.ID, -32602, "sessionId or sessionPath is required")
+		}
+		result, callErr = RunBridgeTail(ctx, home, args.SessionID, args.SessionPath, args.Limit)
+	case "omo_interrupt":
+		var args struct {
+			SessionID   string `json:"sessionId"`
+			SessionPath string `json:"sessionPath"`
+			TurnID      string `json:"turnId"`
+		}
+		if err := json.Unmarshal(params.Arguments, &args); err != nil || (args.SessionID == "" && args.SessionPath == "") {
+			return mcpError(req.ID, -32602, "sessionId or sessionPath is required")
+		}
+		result, callErr = RunBridgeInterrupt(ctx, home, args.SessionID, args.SessionPath, args.TurnID)
 	case "omo_answer":
 		var args struct {
 			QuestionID string `json:"questionId"`
